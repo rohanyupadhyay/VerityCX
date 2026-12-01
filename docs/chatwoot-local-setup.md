@@ -148,12 +148,16 @@ Compose command; the setup helper removes conflicting Compose variables from its
 environment. Do not run `docker compose config` or dump container environment settings into
 shared logs, because the expanded configuration contains secrets.
 
-The helper disables the website channel's server-side `end_conversation` flag on creation
-and on owned-inbox reruns, preserving every other widget feature flag. This prevents the
-customer widget's status-toggle endpoint from resolving a conversation during human
-handoff; hiding the button in the customer page alone is insufficient. The pinned
+The helper enables the website channel's server-side `end_conversation` flag on creation
+and on owned-inbox reruns, preserving every other widget feature flag. **End chat**
+resolves the session through the authenticated native endpoint; **Minimize chat** only
+hides it. The inbox disables `allow_messages_after_resolved`, so ended threads reject
+further customer replies. The custom controller also permits an idempotent end of an
+empty session without creating a conversation. This supersedes the earlier design
+that disabled customer-side resolution. The pinned
 [widget controller](https://github.com/chatwoot/chatwoot/blob/v4.19.1/app/controllers/api/v1/widget/conversations_controller.rb)
-checks this channel flag before allowing the status change.
+checks this channel flag before allowing the status change. Resolution cannot assign
+a conversation back to the bot or restart automation after human handoff.
 
 To return a handed-off conversation to automated support, staff must explicitly assign it
 to the **VerityCX knowledge assistant AgentBot**. Chatwoot's

@@ -4,6 +4,23 @@
 
 Typed intent routing and fenced knowledge graph execution.
 
+## Selected customer support
+
+The graph reads nullable customer ID/name/source identity from the authoritative
+conversation row. Rewrite prompt 4 can request bounded typed record lookups, policy
+search, or both. Personal questions with no selection ask for a new chat and selection
+without reading customer records. Pure policy questions never load the customer source,
+so they remain usable if that source is unavailable.
+
+Record queries verify the exact bound source identity and execute off the event loop.
+Source drift produces an explicit unavailable result; text, history, query plans and
+checkpoints cannot choose another customer. `customer_evidence.py` combines complete
+lookup groups and related-title policy groups under the existing six-section/12,000-
+character limits. It recalculates category coverage and discloses omitted facts. Prior
+completed lookup plans remain journaled for next-page continuity across restarts.
+The original shared deadline, call budgets, recovery, handoff and ownership fences apply.
+No banking write operations are introduced.
+
 ## Retrieval version 3
 
 RAGServices explicitly supplies the rewrite provider, shared English normalizer,

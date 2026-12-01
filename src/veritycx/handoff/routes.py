@@ -7,11 +7,13 @@ from fastapi import FastAPI, Request
 from starlette.responses import JSONResponse
 
 from veritycx.conversations.models import parse_json
+from veritycx.handoff.client import ChatwootRemoteError
 from veritycx.handoff.configuration import ChatwootConfiguration
 from veritycx.handoff.events import MAX_WEBHOOK_BYTES, normalize_event, verify_signature
 from veritycx.handoff.store import ChatwootStore
 from veritycx.knowledge.configuration import active_corpus
 from veritycx.persistence.database import DatabasePool
+from veritycx.persistence.repository import RepositoryError
 
 
 def register_chatwoot(
@@ -58,7 +60,14 @@ def register_chatwoot(
             return JSONResponse({"error": "invalid_chatwoot_event"}, status_code=422)
         if event is not None:
             manifest, _ = active_corpus(corpus_mode)
-            await ChatwootStore(pool_getter(), configuration).persist(
-                event, manifest.corpus_version
-            )
+            try:
+                await ChatwootStore(pool_getter(), configuration).persist(
+                    event, manifest.corpus_version, corpus_mode=corpus_mode
+                )
+            except ChatwootRemoteError:
+                return JSONResponse({"error": "chatwoot_unavailable"}, status_code=503)
+            except RepositoryError as error:
+                if str(error) != "invalid_selection":
+                    raise
+                return JSONResponse({"error": "invalid_selection"}, status_code=409)
         return JSONResponse({"accepted": True}, status_code=202)

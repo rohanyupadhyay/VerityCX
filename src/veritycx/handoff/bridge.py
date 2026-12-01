@@ -89,6 +89,16 @@ class ChatwootBridge:
                     str(row["summary"])[:4000] if row else "Customer requested human assistance."
                 )
                 content = "VerityCX human handoff requested. Customer context:\n" + summary
+                parent = await self.store.repository.get(thread.owner_id, thread.conversation_id)
+                if parent.customer_id is not None:
+                    content = (
+                        "Selected synthetic customer: "
+                        + str(parent.customer_name)
+                        + " ("
+                        + parent.customer_id
+                        + "). Read-only records.\n"
+                        + content
+                    )
             else:
                 content = render_answer(result)
             await self.store.intent(thread, turn, content, handoff=handoff)

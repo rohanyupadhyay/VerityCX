@@ -17,6 +17,9 @@ class ConversationRow(VersionedModel):
     owner_id: UUID
     revision: int = Field(ge=1)
     corpus_version: str
+    customer_id: str | None = None
+    customer_source_id: str | None = None
+    customer_name: str | None = None
     status: Literal["active", "escalation_pending", "deleted"]
     customer_count: int = Field(ge=0, le=100)
     active_job_id: UUID | None = None
@@ -131,4 +134,4 @@ class AuditEventRow(ClosedModel):
     model: str | None = None
     input_tokens: int | None = Field(default=None, ge=0)
     output_tokens: int | None = Field(default=None, ge=0)
-    prompt_version: Literal[1, 2, 3] | None = None
+    prompt_version: Literal[1, 2, 3, 4] | None = None

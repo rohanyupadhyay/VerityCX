@@ -19,7 +19,7 @@ async def commit_result(
     route: str,
     provider: ProviderResult | None = None,
     *,
-    prompt_version: Literal[1, 2, 3] | None = None,
+    prompt_version: Literal[1, 2, 3, 4] | None = None,
 ) -> None:
     """Publish once while holding the parent/fence guard; never overwrite terminal results."""
     async with transaction(pool) as conn:
@@ -33,7 +33,7 @@ async def commit_result_on(
     route: str,
     provider: ProviderResult | None = None,
     *,
-    prompt_version: Literal[1, 2, 3] | None = None,
+    prompt_version: Literal[1, 2, 3, 4] | None = None,
 ) -> None:
     """Publish within an existing parent transaction, including atomic escalation transitions."""
     await worker_guard(conn, job)

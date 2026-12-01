@@ -14,6 +14,52 @@ class RepositoryError(ValueError):
     """Carry a safe domain category without database diagnostics or customer content."""
 
 
+def create_digest(
+    corpus: str, customer_id: str | None, customer_source_id: str | None, customer_name: str | None
+) -> str:
+    """Preserve historical no-customer digests while binding complete selected metadata."""
+    body: dict[str, object] = {"corpus": corpus}
+    if any(value is not None for value in (customer_id, customer_source_id, customer_name)):
+        if not all(value for value in (customer_id, customer_source_id, customer_name)):
+            raise RepositoryError("invalid_selection")
+        if (
+            (customer_id is not None and len(customer_id) > 200)
+            or (customer_source_id is not None and len(customer_source_id) > 200)
+            or (customer_name is not None and len(customer_name) > 300)
+        ):
+            raise RepositoryError("invalid_selection")
+        body.update(
+            customer_id=customer_id,
+            customer_source_id=customer_source_id,
+            customer_name=customer_name,
+        )
+    return request_digest("create", None, body)
+
+
+async def insert_parent(
+    conn: DatabaseConnection,
+    owner: UUID,
+    key: UUID,
+    corpus: str,
+    customer_id: str | None = None,
+    customer_source_id: str | None = None,
+    customer_name: str | None = None,
+) -> ConversationRow:
+    """Insert a complete immutable parent and its create operation inside the caller's lock."""
+    digest = create_digest(corpus, customer_id, customer_source_id, customer_name)
+    conversation_id = uuid4()
+    cursor = await conn.execute(
+        "INSERT INTO support_app.conversations "
+        "(id,owner_id,corpus_version,customer_id,customer_source_id,customer_name,expires_at) "
+        "VALUES "
+        "(%s,%s,%s,%s,%s,%s,clock_timestamp()+interval '30 days') RETURNING *",
+        (conversation_id, owner, corpus, customer_id, customer_source_id, customer_name),
+    )
+    result = ConversationRow.model_validate(await cursor.fetchone())
+    await insert_operation(conn, owner, key, "create", conversation_id, digest, conversation_id)
+    return result
+
+
 def request_digest(kind: str, target: UUID | None, body: dict[str, object]) -> str:
     """Hash a canonical semantic request with explicit operation and target binding."""
     payload = json.dumps(
@@ -102,28 +148,50 @@ class Repository:
         """Retain the shared pool; no connection or lock survives a method call."""
         self.pool = pool
 
-    async def create(self, owner: UUID, key: UUID, corpus: str) -> ConversationRow:
+    async def selected_create_replay(
+        self, owner: UUID, key: UUID, customer_id: str
+    ) -> ConversationRow | None:
+        """Recover an identical selected create without consulting changed external sources."""
+        async with transaction(self.pool) as conn:
+            await key_lock(conn, owner, key)
+            cursor = await conn.execute(
+                "SELECT kind,conversation_id FROM support_app.operations "
+                "WHERE owner_id=%s AND request_key=%s",
+                (owner, key),
+            )
+            row = await cursor.fetchone()
+            if row is None:
+                return None
+            if row.get("kind") != "create":
+                raise RepositoryError("idempotency_conflict")
+            conversation_id = row.get("conversation_id")
+            if not isinstance(conversation_id, UUID):
+                raise RepositoryError("incompatible_state")
+            parent = await live_parent(conn, conversation_id, owner)
+            if parent.customer_id != customer_id:
+                raise RepositoryError("idempotency_conflict")
+            return parent
+
+    async def create(
+        self,
+        owner: UUID,
+        key: UUID,
+        corpus: str,
+        *,
+        customer_id: str | None = None,
+        customer_source_id: str | None = None,
+        customer_name: str | None = None,
+    ) -> ConversationRow:
         """Create once per owner/key, binding retries to the configured corpus."""
-        digest = request_digest("create", None, {"corpus": corpus})
+        digest = create_digest(corpus, customer_id, customer_source_id, customer_name)
         async with transaction(self.pool) as conn:
             await key_lock(conn, owner, key)
             previous = await operation(conn, owner, key, digest)
             if previous is not None:
                 return await live_parent(conn, previous.conversation_id, owner)
-            conversation_id = uuid4()
-            cursor = await conn.execute(
-                "INSERT INTO support_app.conversations "
-                "(id,owner_id,corpus_version,expires_at) VALUES "
-                "(%s,%s,%s,clock_timestamp()+interval '30 days') "
-                "RETURNING *",
-                (conversation_id, owner, corpus),
+            return await insert_parent(
+                conn, owner, key, corpus, customer_id, customer_source_id, customer_name
             )
-            row = await cursor.fetchone()
-            result = ConversationRow.model_validate(row)
-            await insert_operation(
-                conn, owner, key, "create", conversation_id, digest, conversation_id
-            )
-            return result
 
     async def get(self, owner: UUID, conversation_id: UUID) -> ConversationRow:
         """Read only authorized live metadata without refreshing its expiry."""

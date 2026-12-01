@@ -31,6 +31,7 @@ class EvidenceSection(EvidenceRef):
 
     title: str
     content: str = Field(min_length=1, max_length=2000)
+    source_kind: Literal["policy", "customer"] = "policy"
 
 
 class ManifestEntry(ClosedModel):

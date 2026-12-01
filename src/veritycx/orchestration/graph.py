@@ -1,7 +1,8 @@
-"""Execute a knowledge-only graph while application rows remain authoritative."""
+"""Execute policy and scoped read-only record answers under authoritative application rows."""
 
 import asyncio
 from functools import partial
+from typing import Literal
 from uuid import UUID
 
 from langchain_core.runnables import RunnableConfig
@@ -10,11 +11,14 @@ from langgraph.types import Command, interrupt
 from langsmith import tracing_context
 
 from veritycx.conversations.models import TurnResult
+from veritycx.customers.models import CustomerLookup, LookupResult
+from veritycx.customers.source import CustomerDataError, load_customers
 from veritycx.knowledge.category_retrieval import select_scoped_evidence
 from veritycx.knowledge.configuration import active_corpus
-from veritycx.knowledge.retrieval import recent_context
+from veritycx.knowledge.retrieval import RetrievalSelection, recent_context
 from veritycx.knowledge.scope import category_hints
 from veritycx.observability.audit import commit_result
+from veritycx.orchestration.customer_evidence import combine_evidence
 from veritycx.orchestration.inference import InferenceCapacityError
 from veritycx.orchestration.rag import RAGServices
 from veritycx.orchestration.router import route_intent
@@ -40,7 +44,14 @@ from veritycx.providers.protocol import (
     ProviderError,
     ProviderRequest,
 )
-from veritycx.providers.rewrite import REWRITE_RETRY_TEXT, ClarifyRewrite, RewriteRequest
+from veritycx.providers.rewrite import (
+    REWRITE_RETRY_TEXT,
+    ClarifyRewrite,
+    RewriteRequest,
+    RewriteResult,
+    SearchRewrite,
+    clarification_text,
+)
 from veritycx.providers.rewrite_execution import invoke_rewriter
 from veritycx.service.configuration import Settings
 
@@ -71,6 +82,23 @@ async def execute_job(
             (parent.id, turn.sequence),
         )
         history = [TurnRow.model_validate(row) for row in await cursor.fetchall()]
+        previous_lookups: tuple[CustomerLookup, ...] = ()
+        if history:
+            cursor = await conn.execute(
+                "SELECT result_json FROM support_app.query_rewrites WHERE turn_id=%s "
+                "AND status='succeeded'",
+                (history[-1].id,),
+            )
+            previous_row = await cursor.fetchone()
+            previous_json = previous_row.get("result_json") if previous_row else None
+            if isinstance(previous_json, str):
+                try:
+                    previous_rewrite = RewriteResult.model_validate_json(previous_json)
+                    if isinstance(previous_rewrite.result, SearchRewrite):
+                        previous_lookups = previous_rewrite.result.customer_lookups
+                except ValueError:
+                    # Historical incompatible plans cannot grant lookup or paging authority.
+                    previous_lookups = ()
     if turn.status in {"completed", "failed"} and (
         turn.result is None or turn.result.kind != "escalation"
     ):
@@ -104,10 +132,20 @@ async def execute_job(
         return {**state, "route": route_intent(turn.text)}
 
     knowledge_phase = "sources"
+    answer_prompt_version: Literal[3, 4] = 3
+
+    def customer_lookups(requests: tuple[CustomerLookup, ...]) -> tuple[LookupResult, ...]:
+        """Read only the durable customer's verified source, off the worker event loop."""
+        if parent.customer_id is None or parent.customer_source_id is None:
+            raise CustomerDataError("unknown_customer")
+        snapshot = load_customers(settings.corpus_mode)
+        if snapshot.source_id != parent.customer_source_id:
+            raise CustomerDataError("customer_source_changed")
+        return tuple(snapshot.lookup(parent.customer_id, request) for request in requests)
 
     async def knowledge_flow(state: ConversationState) -> ConversationState:
         """Retrieve only reviewed evidence and use the durable provider attempt ledger."""
-        nonlocal knowledge_phase
+        nonlocal knowledge_phase, answer_prompt_version
         try:
             manifest, corpus = await rag.inference.run(partial(active_corpus, settings.corpus_mode))
             if manifest.corpus_version != parent.corpus_version:
@@ -131,6 +169,10 @@ async def execute_job(
                         corpus_version=parent.corpus_version,
                         remaining_seconds=60.0,
                         available_categories=category_hints(manifest.catalog_index),
+                        prompt_version=4,
+                        customer_selected=parent.customer_id is not None,
+                        selected_customer_name=parent.customer_name,
+                        previous_customer_lookups=previous_lookups,
                     ),
                     settings.effective_rewrite_model,
                 )
@@ -149,22 +191,76 @@ async def execute_job(
                 return state
             if isinstance(rewrite.result, ClarifyRewrite):
                 await commit_result(
-                    pool, job, TurnResult(kind="clarify", text=rewrite.result.text), "knowledge"
+                    pool,
+                    job,
+                    TurnResult(
+                        kind="clarify",
+                        text=clarification_text(
+                            turn.text,
+                            rewrite.result,
+                            customer_selected=parent.customer_id is not None,
+                        ),
+                    ),
+                    "knowledge",
                 )
                 return state
             knowledge_phase = "retrieval"
-            selection = await rag.inference.run(
-                partial(
-                    select_scoped_evidence,
-                    turn.text,
-                    rewrite.result.query,
-                    corpus,
-                    search_scope=rewrite.result.search_scope(),
-                    catalog_index=manifest.catalog_index,
-                    normalizer=rag.normalizer,
-                    expander=rag.expander,
+            plan = rewrite.result
+            if plan.customer_lookups and parent.customer_id is None:
+                await commit_result(
+                    pool,
+                    job,
+                    TurnResult(
+                        kind="clarify",
+                        text=(
+                            "Start a new chat and select a customer to ask about their records. "
+                            "You can continue asking general policy questions here."
+                        ),
+                    ),
+                    "knowledge",
                 )
+                return state
+            selection = (
+                await rag.inference.run(
+                    partial(
+                        select_scoped_evidence,
+                        turn.text,
+                        rewrite.result.query,
+                        corpus,
+                        search_scope=rewrite.result.search_scope(),
+                        catalog_index=manifest.catalog_index,
+                        normalizer=rag.normalizer,
+                        expander=rag.expander,
+                    )
+                )
+                if plan.policy_search
+                else RetrievalSelection((), "empty")
             )
+            evidence_partial = False
+            if plan.customer_lookups:
+                try:
+                    records = await rag.inference.run(
+                        partial(customer_lookups, plan.customer_lookups)
+                    )
+                except CustomerDataError as error:
+                    await commit_result(
+                        pool,
+                        job,
+                        TurnResult(
+                            kind="unavailable",
+                            text=(
+                                "The selected customer's records are unavailable or the dataset "
+                                "has changed. Start a new chat after the customer data "
+                                "is available. "
+                                "General policy questions remain supported."
+                            ),
+                            failure_category=str(error),
+                        ),
+                        "knowledge",
+                    )
+                    return state
+                selection, evidence_partial = combine_evidence(selection, records)
+                answer_prompt_version = 4
             await rewrite_ledger.record_retrieval(job, selection)
             selected = selection.sections
             if not selected:
@@ -197,6 +293,9 @@ async def execute_job(
                 evidence=tuple(selected),
                 remaining_seconds=60.0,
                 search_context=selection.context,
+                prompt_version=answer_prompt_version,
+                evidence_partial=evidence_partial,
+                selected_customer_name=parent.customer_name,
             )
             result = await invoke_provider(provider, AttemptLedger(pool), job, request)
             await commit_result(
@@ -226,7 +325,7 @@ async def execute_job(
                     failure_category=category,
                 ),
                 "knowledge",
-                prompt_version=3 if knowledge_phase == "answer" else None,
+                prompt_version=answer_prompt_version if knowledge_phase == "answer" else None,
             )
             return state
 
@@ -266,7 +365,7 @@ async def execute_job(
                     failure_category="rewrite_timeout" if rewriting else "timeout",
                 ),
                 "knowledge",
-                prompt_version=3 if knowledge_phase == "answer" else None,
+                prompt_version=answer_prompt_version if knowledge_phase == "answer" else None,
             )
             return state
 

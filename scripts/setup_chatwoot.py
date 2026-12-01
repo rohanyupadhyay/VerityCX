@@ -343,6 +343,7 @@ def _free_ports() -> None:
 def _provision(docker: str, root: Path) -> dict[str, Any]:
     """Run official Rails preparation and one transactionally guarded application bootstrap."""
     command = _compose(docker, root)
+    _run_private([*command, "build", "rails"], root)
     _run_private([*command, "up", "-d", "--wait", "postgres", "redis"], root)
     _run_private(
         [*command, "run", "--rm", "rails", "bundle", "exec", "rails", "db:chatwoot_prepare"], root

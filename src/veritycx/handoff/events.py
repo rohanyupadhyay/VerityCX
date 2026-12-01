@@ -5,7 +5,7 @@ import hmac
 import json
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from veritycx.handoff.configuration import ChatwootConfiguration
 
@@ -53,6 +53,8 @@ class ChatwootEvent:
     conversation_id: int
     message_id: int | None
     content: str | None
+    selection_ticket: str | None = field(default=None, repr=False)
+    selection_invalid: bool = field(default=False, repr=False)
 
 
 def normalize_event(value: object, config: ChatwootConfiguration) -> ChatwootEvent | None:
@@ -94,4 +96,13 @@ def normalize_event(value: object, config: ChatwootConfiguration) -> ChatwootEve
     content = data.get("content")
     if not isinstance(content, str) or not content.strip() or len(content) > 8000:
         raise ValueError("invalid_chatwoot_event")
-    return ChatwootEvent(f"message:{message_id}", external_id, message_id, content)
+    attributes = conversation.get("custom_attributes", {})
+    ticket: str | None = None
+    invalid = not isinstance(attributes, dict)
+    if isinstance(attributes, dict) and "veritycx_selection" in attributes:
+        candidate = attributes["veritycx_selection"]
+        if not isinstance(candidate, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", candidate):
+            invalid = True
+        else:
+            ticket = candidate
+    return ChatwootEvent(f"message:{message_id}", external_id, message_id, content, ticket, invalid)

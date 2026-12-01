@@ -77,4 +77,15 @@ storage isolated from VerityCX application tables. Host networking requires a Li
 Docker engine or explicitly enabled compatible Docker Desktop host networking. No
 credential belongs in the tracked Compose file. See [local setup](../docs/chatwoot-local-setup.md).
 
+The local image builds from Chatwoot v4.19.1 using
+[the widget build](chatwoot-widget/Dockerfile). Its small
+[source patch](chatwoot-widget/conversation-only.patch) removes the shared header's
+back navigation and redirects the former welcome route to the composer. It removes
+the welcome component and its old built chunk. The
+[lifecycle patch](chatwoot-widget/lifecycle-controls.patch) adds separate minimize
+and end controls, an idempotent empty-session end, and a minimize icon/title in the
+SDK. Resolved threads reject further replies. The dashboard and native messaging
+implementation are retained. The widget uses new content-hashed
+assets and a merged Rails Vite manifest. No credentials enter the build context.
+
 Tracing is disabled by default, including inherited graph auto-tracing. Enabling `traces_enabled` requires an explicit project and key and sends only allow-listed metadata through the fixed LangSmith endpoint. The service defaults to loopback, ten jobs, a twenty-connection pool, 8,000-character messages, 100 customer turns and thirty-day retention.

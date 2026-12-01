@@ -26,13 +26,13 @@ def test_applied_migration_prefix_checksums_are_frozen() -> None:
     ]
 
 
-@pytest.mark.parametrize("prefix", [0, 2, 3])
+@pytest.mark.parametrize("prefix", [0, 2, 3, 4])
 def test_private_native_database_upgrades_without_rewriting_old_rows(
     tmp_path: Path, owned_processes: OwnedProcesses, monkeypatch: pytest.MonkeyPatch, prefix: int
 ) -> None:
     """Fresh install and v2/v3 upgrades retain old content, provenance and grants."""
     inventory = migrations.MIGRATIONS
-    assert len(inventory) == 4
+    assert len(inventory) == 5
     with owned_migration_database(tmp_path, owned_processes) as database:
         if prefix:
             with monkeypatch.context() as patch:
@@ -79,7 +79,7 @@ def test_private_native_database_upgrades_without_rewriting_old_rows(
                     )
                 ).fetchall()
                 assert rows == migrations.migration_inventory()
-                assert [row["version"] for row in rows] == [1, 2, 3, 4]
+                assert [row["version"] for row in rows] == [1, 2, 3, 4, 5]
                 with pytest.raises(psycopg.errors.InsufficientPrivilege):
                     await conn.execute("CREATE TABLE support_app.forbidden_category_test (id int)")
                 if prefix:

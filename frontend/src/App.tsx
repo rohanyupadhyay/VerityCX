@@ -2,6 +2,7 @@
 import { useEffect, useState, type ReactElement } from "react";
 import { ChatConnection, type ChatState } from "./chat";
 import { BankPages, BankSearch } from "./BankPages";
+import { CustomerDialog } from "./CustomerDialog";
 
 type IconName =
   "arrow" | "chat" | "shield" | "bank" | "card" | "leaf" | "transfer";
@@ -91,12 +92,12 @@ const questions = [
   {
     question: "What can I ask here?",
     answer:
-      "Ask about the products and policies in the available bank documents, such as savings fees, card products, account opening requirements, or transfer rules. Use the product name shown in the document so support can find the relevant policy.",
+      "Ask about approved bank policies, or choose a synthetic customer to ask read-only questions about their records. Choose No customer for general questions. Each new conversation has its own fixed selection.",
   },
   {
     question: "Can you access or change my account?",
     answer:
-      "This is a synthetic banking demonstration. Support can explain policies, but it cannot access a real bank account, replace a real card, or move money. Use invented examples when trying it.",
+      "This is a synthetic banking demonstration. Support can read the selected synthetic customer’s records and explain policies. It cannot access real accounts, change records, replace cards, or move money.",
   },
   {
     question: "How do I ask for a person?",
@@ -113,6 +114,7 @@ const questions = [
 const statusText: Record<ChatState, string> = {
   loading: "Connecting to chat",
   starting: "Starting a new chat",
+  ending: "Ending chat",
   ready: "Chat is ready",
   unavailable: "Chat is currently unavailable",
 };
@@ -153,12 +155,19 @@ export function App(): ReactElement {
   const bankView =
     window.location.pathname === "/bank" ||
     window.location.pathname.startsWith("/bank/");
-  const [connection] = useState(() => new ChatConnection());
-  const [state, setState] = useState<ChatState>(connection.state);
+  const [chooserOpen, setChooserOpen] = useState(false);
+  const [connection] = useState(
+    () => new ChatConnection(() => setChooserOpen(true)),
+  );
+  // Metadata can change while readiness stays "ready" (for example, a remote end).
+  const [snapshot, setSnapshot] = useState({ state: connection.state });
+  const state = snapshot.state;
 
   /** Subscribe before initialization so even fast config responses update the page. */
   useEffect(() => {
-    const unsubscribe = connection.subscribe(() => setState(connection.state));
+    const unsubscribe = connection.subscribe(() =>
+      setSnapshot({ state: connection.state }),
+    );
     void connection.start();
     return () => {
       unsubscribe();
@@ -166,322 +175,348 @@ export function App(): ReactElement {
     };
   }, [connection]);
 
-  /** Delegate every conversation action to the verified native SDK. */
+  /** Resume the current chat; choose a customer only when starting without one. */
   function openChat(): void {
-    connection.startNew();
+    if (connection.hasSelection) connection.open();
+    else setChooserOpen(true);
   }
+
+  const chatContext = connection.hasSelection
+    ? `Selected for this chat: ${connection.customer?.name ?? "No customer"}`
+    : undefined;
 
   return (
     <>
-      <a className="skip-link" href="#main">
-        Skip to content
-      </a>
-      <header className="site-header shell">
-        <a className="wordmark" href="/" aria-label="Verity support home">
-          <svg
-            width="34"
-            height="36"
-            viewBox="0 0 34 36"
-            fill="none"
-            aria-hidden="true"
-          >
-            <path d="M3 7h8l6 17L23 7h8L17 34 3 7Z" fill="currentColor" />
-            <path d="m17 2 3 5h-6l3-5Z" fill="currentColor" />
-          </svg>
-          <span>
-            verity<span className="wordmark-dot">.</span>
-          </span>
+      <div inert={chooserOpen} data-chat-active={connection.hasSelection}>
+        <a className="skip-link" href="#main">
+          Skip to content
         </a>
-        <span className="header-divider" aria-hidden="true" />
-        <span className="header-label">Your bank, explained</span>
-        <nav aria-label="Main navigation">
-          <a className="bank-nav-link" href="/bank">
-            Explore the bank
+        <header className="site-header shell">
+          <a className="wordmark" href="/" aria-label="Verity support home">
+            <svg
+              width="34"
+              height="36"
+              viewBox="0 0 34 36"
+              fill="none"
+              aria-hidden="true"
+            >
+              <path d="M3 7h8l6 17L23 7h8L17 34 3 7Z" fill="currentColor" />
+              <path d="m17 2 3 5h-6l3-5Z" fill="currentColor" />
+            </svg>
+            <span>
+              verity<span className="wordmark-dot">.</span>
+            </span>
           </a>
-          <a href="/#good-to-know">Support guide</a>
-          <ChatButton state={state} onOpen={openChat} className="header-chat">
-            Let’s talk <Icon name="arrow" />
-          </ChatButton>
-        </nav>
-      </header>
+          <span className="header-divider" aria-hidden="true" />
+          <span className="header-label">Your bank, explained</span>
+          <nav aria-label="Main navigation">
+            <a className="bank-nav-link" href="/bank">
+              Explore the bank
+            </a>
+            <a href="/#good-to-know">Support guide</a>
+            <ChatButton state={state} onOpen={openChat} className="header-chat">
+              Let’s talk <Icon name="arrow" />
+            </ChatButton>
+          </nav>
+        </header>
 
-      <main id="main">
-        {bankView ? (
-          <BankPages state={state} onOpen={openChat} />
-        ) : (
-          <>
-            <section className="hero shell" aria-labelledby="hero-title">
-              <div className="hero-copy">
-                <p className="eyebrow">
-                  <span className="small-line" /> A LITTLE CLARITY GOES A LONG
-                  WAY
-                </p>
-                <h1 id="hero-title">
-                  Good questions.
-                  <br />
-                  <em>Clear answers.</em>
-                </h1>
-                <p className="hero-description">
-                  Banking has enough fine print.
-                  <br className="desktop-break" /> Getting help shouldn’t add to
-                  it.
-                </p>
-                <p className="hero-detail">
-                  Get to know our accounts, cards, savings, and payment
-                  policies. Explore the details, then ask VerityCX what’s on
-                  your mind.
-                </p>
-                <div className="hero-actions">
-                  <ChatButton
-                    state={state}
-                    onOpen={openChat}
-                    className="button button-primary"
-                  >
-                    <Icon name="chat" /> Start a conversation{" "}
-                    <Icon name="arrow" />
-                  </ChatButton>
-                  <a className="text-link" href="/bank">
-                    Explore the bank <span aria-hidden="true">↗</span>
-                  </a>
-                </div>
-                <p className="privacy-note">
-                  <Icon name="shield" /> Policy help. No personal banking
-                  details needed.
-                </p>
-              </div>
-
-              <div className="hero-visual">
-                <div className="orbit orbit-one" aria-hidden="true" />
-                <div className="orbit orbit-two" aria-hidden="true" />
-                <div className="visual-caption">
-                  <span className="four-point-star" aria-hidden="true">
-                    ✳
-                  </span>{" "}
-                  A FRESH PERSPECTIVE
-                </div>
-                <div className="question-card">
-                  <span className="eyebrow">LET’S START WITH YOU</span>
-                  <h2>
-                    A question is
-                    <br />a good beginning.
-                  </h2>
-                  <p>Here are a few places to start.</p>
-                  {[
-                    "Which savings fees are documented?",
-                    "Which card products are documented?",
-                    "What are the account opening requirements?",
-                  ].map((question, index) => (
+        <main id="main">
+          {bankView ? (
+            <BankPages
+              state={state}
+              onOpen={openChat}
+              chatContext={chatContext}
+            />
+          ) : (
+            <>
+              <section className="hero shell" aria-labelledby="hero-title">
+                <div className="hero-copy">
+                  <p className="eyebrow">
+                    <span className="small-line" /> A LITTLE CLARITY GOES A LONG
+                    WAY
+                  </p>
+                  <h1 id="hero-title">
+                    Good questions.
+                    <br />
+                    <em>Clear answers.</em>
+                  </h1>
+                  <p className="hero-description">
+                    Banking has enough fine print.
+                    <br className="desktop-break" /> Getting help shouldn’t add
+                    to it.
+                  </p>
+                  <p className="hero-detail">
+                    Get to know our accounts, cards, savings, and payment
+                    policies. Explore the details, then ask VerityCX what’s on
+                    your mind.
+                  </p>
+                  <div className="hero-actions">
                     <ChatButton
-                      key={question}
                       state={state}
                       onOpen={openChat}
-                      className="suggested-question"
-                      label={`Open chat to ask: ${question}`}
+                      className="button button-primary"
                     >
-                      <span className="question-number">0{index + 1}</span>
-                      <span>{question}</span>
+                      <Icon name="chat" />{" "}
+                      {connection.hasSelection
+                        ? "Continue conversation"
+                        : "Start a conversation"}{" "}
                       <Icon name="arrow" />
                     </ChatButton>
-                  ))}
-                  <span className="card-footnote">
-                    Your question. A clearer next step.
-                  </span>
+                    <a className="text-link" href="/bank">
+                      Explore the bank <span aria-hidden="true">↗</span>
+                    </a>
+                  </div>
+                  <p className="privacy-note">
+                    <Icon name="shield" /> Read-only synthetic records. Keep
+                    real banking details private.
+                  </p>
                 </div>
-                <div className="visual-bottom">
-                  <span className="mini-mark" aria-hidden="true">
-                    v.
-                  </span>
-                  <span>
-                    A LITTLE HELP.
-                    <br />A LOT MORE CLARITY.
-                  </span>
-                  <Icon name="shield" />
+
+                <div className="hero-visual">
+                  <div className="orbit orbit-one" aria-hidden="true" />
+                  <div className="orbit orbit-two" aria-hidden="true" />
+                  <div className="visual-caption">
+                    <span className="four-point-star" aria-hidden="true">
+                      ✳
+                    </span>{" "}
+                    A FRESH PERSPECTIVE
+                  </div>
+                  <div className="question-card">
+                    <span className="eyebrow">LET’S START WITH YOU</span>
+                    <h2>
+                      A question is
+                      <br />a good beginning.
+                    </h2>
+                    <p>Here are a few places to start.</p>
+                    {[
+                      "Which savings fees are documented?",
+                      "Which card products are documented?",
+                      "What are the account opening requirements?",
+                    ].map((question, index) => (
+                      <ChatButton
+                        key={question}
+                        state={state}
+                        onOpen={openChat}
+                        className="suggested-question"
+                        label={`Open chat to ask: ${question}`}
+                      >
+                        <span className="question-number">0{index + 1}</span>
+                        <span>{question}</span>
+                        <Icon name="arrow" />
+                      </ChatButton>
+                    ))}
+                    <span className="card-footnote">
+                      Your question. A clearer next step.
+                    </span>
+                  </div>
+                  <div className="visual-bottom">
+                    <span className="mini-mark" aria-hidden="true">
+                      v.
+                    </span>
+                    <span>
+                      A LITTLE HELP.
+                      <br />A LOT MORE CLARITY.
+                    </span>
+                    <Icon name="shield" />
+                  </div>
+                </div>
+              </section>
+
+              <div className={`connection-strip connection-${state}`}>
+                <div className="shell connection-content">
+                  <p id="chat-status" role="status">
+                    <span className="status-dot" />
+                    {statusText[state]}
+                  </p>
+                  <p>
+                    {state === "ready"
+                      ? (chatContext ??
+                        "Read-only customer records and banking policy help.")
+                      : state === "starting"
+                        ? "A fresh conversation will open shortly."
+                        : state === "ending"
+                          ? "Finishing this conversation…"
+                          : state === "loading"
+                            ? "We’re checking the support connection. You can explore the guidance below while you wait."
+                            : "The support connection isn’t available. You can still explore the guidance below."}
+                  </p>
+                  {state === "unavailable" && (
+                    <button
+                      className="connection-retry"
+                      type="button"
+                      onClick={() => window.location.reload()}
+                    >
+                      Try again <span aria-hidden="true">↻</span>
+                    </button>
+                  )}
                 </div>
               </div>
-            </section>
 
-            <div className={`connection-strip connection-${state}`}>
-              <div className="shell connection-content">
-                <p id="chat-status" role="status">
-                  <span className="status-dot" />
-                  {statusText[state]}
-                </p>
-                <p>
-                  {state === "ready"
-                    ? "Ask a policy question in our support chat. Human availability depends on the connected inbox."
-                    : state === "starting"
-                      ? "A fresh conversation will open shortly."
-                      : state === "loading"
-                        ? "We’re checking the support connection. You can explore the guidance below while you wait."
-                        : "The support connection isn’t available. You can still explore the guidance below."}
-                </p>
-                {state === "unavailable" && (
-                  <button
-                    className="retry-button"
-                    type="button"
-                    onClick={() => window.location.reload()}
-                  >
-                    Try again <span aria-hidden="true">↻</span>
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <section
-              className="bank-home-search shell"
-              aria-labelledby="bank-discovery-title"
-            >
-              <div>
-                <p className="eyebrow">KNOW WHAT’S POSSIBLE</p>
-                <h2 id="bank-discovery-title">
-                  A bank worth <em>understanding.</em>
-                </h2>
-                <p>
-                  Read our product and service policies before you start a
-                  conversation. Fees, limits, and timelines—all from our
-                  approved documents.
-                </p>
-              </div>
-              <BankSearch />
-              <a className="text-link" href="/bank">
-                Browse all bank information <span aria-hidden="true">↗</span>
-              </a>
-            </section>
-
-            <section
-              className="topics-section shell"
-              id="topics"
-              aria-labelledby="topics-title"
-            >
-              <div className="section-heading">
+              <section
+                className="bank-home-search shell"
+                aria-labelledby="bank-discovery-title"
+              >
                 <div>
-                  <p className="eyebrow">A GOOD PLACE TO START</p>
-                  <h2 id="topics-title">
-                    Find your <em>starting point.</em>
+                  <p className="eyebrow">KNOW WHAT’S POSSIBLE</p>
+                  <h2 id="bank-discovery-title">
+                    A bank worth <em>understanding.</em>
                   </h2>
+                  <p>
+                    Read our product and service policies before you start a
+                    conversation. Fees, limits, and timelines—all from our
+                    approved documents.
+                  </p>
                 </div>
-                <p>
-                  Get to know the services.
-                  <br />
-                  Explore the policies behind them.
-                </p>
-              </div>
-              <div className="topic-grid">
-                {topics.map((topic) => (
-                  <a
-                    key={topic.number}
-                    className="topic-card"
-                    href={"/bank/services/" + topic.category}
-                  >
-                    <span className="topic-card-top">
-                      <span className="topic-icon">
-                        <Icon name={topic.icon} />
+                <BankSearch />
+                <a className="text-link" href="/bank">
+                  Browse all bank information <span aria-hidden="true">↗</span>
+                </a>
+              </section>
+
+              <section
+                className="topics-section shell"
+                id="topics"
+                aria-labelledby="topics-title"
+              >
+                <div className="section-heading">
+                  <div>
+                    <p className="eyebrow">A GOOD PLACE TO START</p>
+                    <h2 id="topics-title">
+                      Find your <em>starting point.</em>
+                    </h2>
+                  </div>
+                  <p>
+                    Get to know the services.
+                    <br />
+                    Explore the policies behind them.
+                  </p>
+                </div>
+                <div className="topic-grid">
+                  {topics.map((topic) => (
+                    <a
+                      key={topic.number}
+                      className="topic-card"
+                      href={"/bank/services/" + topic.category}
+                    >
+                      <span className="topic-card-top">
+                        <span className="topic-icon">
+                          <Icon name={topic.icon} />
+                        </span>
+                        <span className="topic-number">{topic.number}</span>
                       </span>
-                      <span className="topic-number">{topic.number}</span>
-                    </span>
-                    <span className="topic-title">{topic.title}</span>
-                    <span className="topic-description">
-                      {topic.description}
-                    </span>
-                    <span className="topic-bottom">
-                      <span>{topic.tag}</span>
-                      <Icon name="arrow" />
-                    </span>
-                  </a>
-                ))}
-              </div>
-              <p className="topics-note">
-                Explore all services, including deposits, cash access, and other
-                policies in <a href="/bank">bank information →</a>.
-              </p>
-            </section>
-          </>
-        )}
+                      <span className="topic-title">{topic.title}</span>
+                      <span className="topic-description">
+                        {topic.description}
+                      </span>
+                      <span className="topic-bottom">
+                        <span>{topic.tag}</span>
+                        <Icon name="arrow" />
+                      </span>
+                    </a>
+                  ))}
+                </div>
+                <p className="topics-note">
+                  Explore all services, including deposits, cash access, and
+                  other policies in <a href="/bank">bank information →</a>.
+                </p>
+              </section>
+            </>
+          )}
 
-        <section
-          className="good-to-know shell"
-          id="good-to-know"
-          aria-labelledby="guidance-title"
-        >
-          <div className="guidance-intro">
-            <p className="eyebrow">BEFORE WE TALK</p>
-            <h2 id="guidance-title">
-              A few things
-              <br />
-              <em>good to know.</em>
-            </h2>
-            <p>A little context for a better conversation.</p>
-            <div className="guidance-seal">
-              <Icon name="shield" />
-              <span>
-                Keep it curious.
+          <section
+            className="good-to-know shell"
+            id="good-to-know"
+            aria-labelledby="guidance-title"
+          >
+            <div className="guidance-intro">
+              <p className="eyebrow">BEFORE WE TALK</p>
+              <h2 id="guidance-title">
+                A few things
                 <br />
-                Keep your details private.
-              </span>
+                <em>good to know.</em>
+              </h2>
+              <p>A little context for a better conversation.</p>
+              <div className="guidance-seal">
+                <Icon name="shield" />
+                <span>
+                  Keep it curious.
+                  <br />
+                  Keep your details private.
+                </span>
+              </div>
             </div>
-          </div>
-          <div className="faq-list">
-            {questions.map(({ question, answer }) => (
-              <details key={question}>
-                <summary>
-                  {question}
-                  <span className="faq-plus" aria-hidden="true" />
-                </summary>
-                <p>{answer}</p>
-              </details>
-            ))}
-          </div>
-        </section>
+            <div className="faq-list">
+              {questions.map(({ question, answer }) => (
+                <details key={question}>
+                  <summary>
+                    {question}
+                    <span className="faq-plus" aria-hidden="true" />
+                  </summary>
+                  <p>{answer}</p>
+                </details>
+              ))}
+            </div>
+          </section>
 
-        <section
-          className="closing-section shell"
-          aria-labelledby="closing-title"
-        >
-          <span className="closing-mark" aria-hidden="true">
-            ✳
-          </span>
-          <div>
-            <p className="eyebrow">THAT’S WHAT WE’RE HERE FOR</p>
-            <h2 id="closing-title">
-              Less wondering. <em>More understanding.</em>
-            </h2>
+          <section
+            className="closing-section shell"
+            aria-labelledby="closing-title"
+          >
+            <span className="closing-mark" aria-hidden="true">
+              ✳
+            </span>
+            <div>
+              <p className="eyebrow">THAT’S WHAT WE’RE HERE FOR</p>
+              <h2 id="closing-title">
+                Less wondering. <em>More understanding.</em>
+              </h2>
+              <p>
+                You don’t need to know the right words. Just start with a
+                question.
+              </p>
+            </div>
+            <ChatButton
+              state={state}
+              onOpen={openChat}
+              className="button button-primary"
+            >
+              Let’s talk <Icon name="arrow" />
+            </ChatButton>
+          </section>
+        </main>
+
+        <footer className="site-footer shell">
+          <div className="footer-top">
+            <span className="footer-wordmark">verity.</span>
+            <span>A little clarity changes everything.</span>
+            <a href="#main">
+              Back to top <span aria-hidden="true">↑</span>
+            </a>
+          </div>
+          <div className="footer-bottom">
             <p>
-              You don’t need to know the right words. Just start with a
-              question.
+              <strong>Synthetic banking demonstration</strong>
+              <br />
+              Powered by VerityCX. This is a demonstration, not a real bank or
+              financial service.
+            </p>
+            <p>
+              Use invented examples only. Never share real account details,
+              <br className="desktop-break" /> passwords, security codes, or
+              financial documents.
             </p>
           </div>
-          <ChatButton
-            state={state}
-            onOpen={openChat}
-            className="button button-primary"
-          >
-            Let’s talk <Icon name="arrow" />
-          </ChatButton>
-        </section>
-      </main>
-
-      <footer className="site-footer shell">
-        <div className="footer-top">
-          <span className="footer-wordmark">verity.</span>
-          <span>A little clarity changes everything.</span>
-          <a href="#main">
-            Back to top <span aria-hidden="true">↑</span>
-          </a>
-        </div>
-        <div className="footer-bottom">
-          <p>
-            <strong>Synthetic banking demonstration</strong>
-            <br />
-            Powered by VerityCX. This is a demonstration, not a real bank or
-            financial service.
-          </p>
-          <p>
-            Use invented examples only. Never share real account details,
-            <br className="desktop-break" /> passwords, security codes, or
-            financial documents.
-          </p>
-        </div>
-      </footer>
+        </footer>
+      </div>
+      {chooserOpen && (
+        <CustomerDialog
+          onCancel={() => setChooserOpen(false)}
+          onStart={(customerId) => {
+            connection.startNew(customerId);
+            setChooserOpen(false);
+          }}
+        />
+      )}
     </>
   );
 }

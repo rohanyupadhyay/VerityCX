@@ -54,6 +54,10 @@ async def purge_expired(pool: DatabasePool, *, target: UUID | None = None) -> in
             removed += 1
     async with transaction(pool) as conn:
         await conn.execute(
+            "DELETE FROM support_app.customer_selections WHERE conversation_id IS NULL "
+            "AND expires_at<=clock_timestamp()"
+        )
+        await conn.execute(
             "DELETE FROM support_app.worker_heartbeats WHERE "
             "last_seen<clock_timestamp()-interval '1 day'"
         )

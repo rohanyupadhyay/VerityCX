@@ -21,6 +21,7 @@ from veritycx.policy.sources import SourceError
 from veritycx.service.auth import AuthError, load_principals
 from veritycx.service.bank import register_bank
 from veritycx.service.configuration import RuntimeConfiguration
+from veritycx.service.customers import register_customers
 from veritycx.service.frontend import FRONTEND_ROOT, register_frontend
 from veritycx.service.health import register_health
 from veritycx.service.routes import ServiceError, register_routes
@@ -119,7 +120,7 @@ def create_app(configuration: RuntimeConfiguration) -> FastAPI:
         except Exception as error:
             response = await safe_error(request, error)
         # Even missing-policy responses must not be cached across corpus approvals.
-        if request.url.path.startswith("/bank/api/"):
+        if request.url.path.startswith(("/bank/api/", "/chat/")):
             response.headers["Cache-Control"] = "no-store"
         return response
 
@@ -127,6 +128,9 @@ def create_app(configuration: RuntimeConfiguration) -> FastAPI:
     register_health(app, configuration.settings, get_pool)
     register_bank(app, configuration.settings.corpus_mode)
     register_chatwoot(
+        app, configuration.chatwoot, get_pool, corpus_mode=configuration.settings.corpus_mode
+    )
+    register_customers(
         app, configuration.chatwoot, get_pool, corpus_mode=configuration.settings.corpus_mode
     )
     register_frontend(

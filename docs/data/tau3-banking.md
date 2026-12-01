@@ -38,10 +38,19 @@ nested keys, record values, task content, prompts, answers, reference actions, o
 
 ## Application Allow-List
 
-Later features may index, retrieve, or place in runtime prompts only files beneath the configured
-`documents/` directory. They may use only the configured `db.json` as synthetic banking state. A
-future consumer must trace every input to this allow-list and reject everything else before loading,
-indexing, prompting, API exposure, or agent use.
+Approved policy ingestion may index, retrieve, or place in runtime prompts only files beneath the
+configured `documents/` directory. The separately authorized
+[read-only customer adapter](../../src/veritycx/customers/README.md) may load only the configured
+`db.json` as synthetic banking state and publish bounded, field-filtered evidence for a selected
+conversation. Every consumer must trace its input to the appropriate allow-list and reject everything
+else before loading, indexing, prompting, API exposure, or agent use. Database records do not acquire
+public-policy publication authority through this extension.
+
+Feature 002's historical specification describes its original documents-only increment. Its exclusion
+of banking-record reads remains accurate for that increment and the knowledge corpus; the
+[approved selected-customer design](../superpowers/specs/2026-11-19-selected-customer-support-design.md)
+authorizes this later, narrowly scoped read-only adapter. Banking operations, real customer
+authentication, and benchmark evaluation remain outside the application scope.
 
 ## Evaluation-Only and Default-Deny Inputs
 
@@ -67,6 +76,40 @@ inspector's 698-file count remains correct: acquisition and customer publication
 different scopes. Audience/product classification is bound into the approved corpus
 identity. Updating that policy requires explicit preparation and approval of a replacement
 corpus, followed by new conversations; old approvals never gain new authority silently.
+
+## Selected Synthetic Customer Records
+
+The configured pinned database is verified independently of document-corpus preparation and approval.
+Each load checks contained regular files, bounded reads, strict JSON and known collection envelopes,
+supported record fields, the reviewed origin/tag/commit, clean database state, and exact pinned blob
+bytes. A SHA-256 source identity binds the mode, pin, and source bytes to immutable conversation
+selection. Changed or unavailable data fails safely; requests and worker turns never acquire or
+repair a source or substitute authored fixtures for an unavailable official database.
+
+The reviewed pin currently yields 39 synthetic customer profiles. The adapter derives the directory
+from validated records rather than hardcoding this count. Directory entries expose names and IDs
+only, with source availability and identity alongside them; this is an explicit demonstration-persona
+directory, not a real-customer directory or authentication system. **No customer** retains general
+policy support. Selecting another persona requires a new conversation.
+
+Record lookups derive customer identity from durable conversation state, scope records through
+authoritative user/referrer/account links, and reject contradictory links. Unlinked applications
+cannot be joined by name alone. Credit transactions without an account ID support customer-wide
+history; account-specific queries disclose the resulting coverage gap. Counts and exact decimal sums
+cover the full authorized filtered set before paging, preserving only supplied currency information.
+Evidence truthfully reports empty, unavailable, paged, and partial results, without implying live
+banking state. CVVs and full card credentials are discarded at the source boundary.
+
+Customer-record evidence stays separate from policy evidence and never enters public document
+listings, policy URLs, approved document manifests, or the knowledge index. Names or identifiers in
+user/model text cannot expand an established conversation's selection. Banking writes remain
+unavailable. Providers receive only bounded selected-customer facts; traces and errors must not
+export raw records, credentials, or bodies.
+
+Synthetic mode uses separately project-authored two-customer fixtures. Automated tests create local
+authored repositories and never acquire or copy upstream records. Existing official-source
+compatibility verification inspected the pinned database without copying its contents into tracked
+files; live model/widget acceptance remains a separate gate.
 
 ## Recovery and Verification
 

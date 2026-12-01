@@ -83,3 +83,20 @@ provider budgets, retention and end-to-end acceptance. Hosted/live release accep
 ## Implemented Continuity
 
 `maintenance.purge_expired` uses a separate deletion-only guard for deleted/expired parents. It invalidates fences and atomically deletes saver/application children before the parent. Runtime DELETE blocks access immediately; retained identical owner retries return acknowledgment. Corrupt checkpoint jobs retain operator-required state and prevent new work from bypassing it.
+
+## Immutable synthetic customer selection
+
+Additive [migration 005](./migrations/005_customer_support.sql) adds nullable customer
+ID, source identity and display name to conversations, plus one-use selection rows.
+The three parent fields are either all absent or all present. Customer-aware create
+operations include the selection in their digest; no-customer operations retain the
+original digest and response behavior. Authenticated owners remain independent from
+the selected synthetic persona.
+
+[SelectionStore](../customers/selections.py) retains SHA-256 hashes of random 256-bit
+tickets, verified contact/origin/account/inbox scope and a 15-minute unclaimed expiry.
+Owner-key serialization and a ticket row lock make consumption and parent creation
+atomic; competing external threads cannot consume the same ticket. Claimed tickets
+cascade with their parent, and maintenance purges expired unclaimed tickets. Neither
+plaintext tickets nor widget credentials are written to the database. Migration 005
+also permits version 4 answer/rewrite provenance while retaining versions 1–3.

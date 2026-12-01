@@ -2,7 +2,12 @@
 
 from veritycx.conversations.models import Citation, TurnResult
 from veritycx.knowledge.scope import OVERVIEW_SCOPE_NOTE
-from veritycx.providers.protocol import ProviderError, ProviderRequest, ProviderResult
+from veritycx.providers.protocol import (
+    CUSTOMER_COVERAGE_NOTE,
+    ProviderError,
+    ProviderRequest,
+    ProviderResult,
+)
 
 
 def validate_result(request: ProviderRequest, result: ProviderResult) -> TurnResult:
@@ -21,6 +26,7 @@ def validate_result(request: ProviderRequest, result: ProviderResult) -> TurnRes
                 document_id=section.document_id,
                 section_id=identifier,
                 title=section.title,
+                source_kind=section.source_kind,
             )
     text = "\n".join(claim.text for claim in result.claims)
     if len(text) > request.answer_text_limit:
@@ -30,4 +36,6 @@ def validate_result(request: ProviderRequest, result: ProviderResult) -> TurnRes
         and request.search_context.search_scope.scope == "category_overview"
     ):
         text += "\n" + OVERVIEW_SCOPE_NOTE
+    if request.evidence_partial:
+        text += "\n" + CUSTOMER_COVERAGE_NOTE
     return TurnResult(kind="answer", text=text, citations=tuple(citations.values()))

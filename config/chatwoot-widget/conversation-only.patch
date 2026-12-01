@@ -1,0 +1,78 @@
+--- a/app/javascript/widget/router.js
++++ b/app/javascript/widget/router.js
+@@ -22,7 +22,7 @@
+         {
+           path: '',
+           name: 'home',
+-          component: () => import('./views/Home.vue'),
++          redirect: { name: 'messages' },
+         },
+         {
+           path: '/prechat-form',
+--- a/app/javascript/widget/components/ChatHeader.vue
++++ b/app/javascript/widget/components/ChatHeader.vue
+@@ -1,7 +1,5 @@
+ <script setup>
+ import { toRef } from 'vue';
+-import { useRouter } from 'vue-router';
+-import FluentIcon from 'shared/components/FluentIcon/Index.vue';
+ import HeaderActions from './HeaderActions.vue';
+ import AvailabilityContainer from 'widget/components/Availability/AvailabilityContainer.vue';
+ import { useAvailability } from 'widget/composables/useAvailability';
+@@ -10,34 +8,18 @@
+   avatarUrl: { type: String, default: '' },
+   title: { type: String, default: '' },
+   showPopoutButton: { type: Boolean, default: false },
+-  showBackButton: { type: Boolean, default: false },
+   availableAgents: { type: Array, default: () => [] },
+ });
+ 
+ const availableAgents = toRef(props, 'availableAgents');
+ 
+-const router = useRouter();
+ const { isOnline } = useAvailability(availableAgents);
+ 
+-const onBackButtonClick = () => {
+-  router.replace({ name: 'home' });
+-};
+ </script>
+ 
+ <template>
+   <header class="flex justify-between w-full p-5 bg-n-background gap-2">
+     <div class="flex items-center">
+-      <button
+-        v-if="showBackButton"
+-        class="px-2 ltr:-ml-3 rtl:-mr-3"
+-        @click="onBackButtonClick"
+-      >
+-        <FluentIcon
+-          icon="chevron-left"
+-          size="24"
+-          class="text-n-slate-12 rtl:rotate-180"
+-        />
+-      </button>
+       <img
+         v-if="avatarUrl"
+         class="w-8 h-8 ltr:mr-3 rtl:ml-3 rounded-full"
+--- a/app/javascript/widget/components/layouts/ViewWithHeader.vue
++++ b/app/javascript/widget/components/layouts/ViewWithHeader.vue
+@@ -41,11 +41,6 @@
+     hasIntroText() {
+       return (
+         this.channelConfig.welcomeTitle || this.channelConfig.welcomeTagline
+-      );
+-    },
+-    showBackButton() {
+-      return ['article-viewer', 'messages', 'prechat-form'].includes(
+-        this.$route.name
+       );
+     },
+     isOnArticleViewer() {
+@@ -132,7 +127,6 @@
+           :avatar-url="channelConfig.avatarUrl"
+           :show-popout-button="appConfig.showPopoutButton"
+           :available-agents="availableAgents"
+-          :show-back-button="showBackButton"
+         />
+       </div>
+       <Banner />

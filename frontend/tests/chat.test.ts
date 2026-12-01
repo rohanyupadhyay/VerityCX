@@ -14,11 +14,26 @@ function configResponse(value: unknown = publicConfig): Response {
 }
 
 beforeEach(() => {
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(configResponse()));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockImplementation(async (url: string, options?: RequestInit) => {
+      if (url !== "/chat/selections") return configResponse();
+      const input = JSON.parse(String(options?.body)) as {
+        customer_id: string | null;
+      };
+      return configResponse({
+        ticket: "selection-ticket",
+        customer: input.customer_id
+          ? { id: input.customer_id, name: `Customer ${input.customer_id}` }
+          : null,
+      });
+    }),
+  );
 });
 
 afterEach(() => {
   document.getElementById("chatwoot_live_chat_widget")?.remove();
+  document.getElementById("cw-bubble-holder")?.remove();
   document.head
     .querySelectorAll("script[data-verity-chat]")
     .forEach((script) => script.remove());
@@ -30,30 +45,38 @@ afterEach(() => {
 });
 
 /** Simulate only the external SDK; exercise the actual connection and iframe boundary. */
-async function readyConnection() {
-  const connection = new ChatConnection();
+async function readyConnection(onNewChat?: () => void) {
+  const connection = new ChatConnection(onNewChat);
   const frame = document.createElement("iframe");
   frame.id = "chatwoot_live_chat_widget";
+  frame.src =
+    "https://support.example.test/widget?website_token=public-website-token&locale=en";
   document.body.appendChild(frame);
   const toggle = vi.fn();
   const reset = vi.fn();
   const visibility = vi.fn();
-  window.$chatwoot = { toggle, reset, toggleBubbleVisibility: visibility };
+  const attributes = vi.fn();
+  window.$chatwoot = {
+    toggle,
+    reset,
+    toggleBubbleVisibility: visibility,
+    setConversationCustomAttributes: attributes,
+  };
   window.chatwootSDK = { run: vi.fn() };
   await connection.start();
   document.head
     .querySelector("script[data-verity-chat]")
     ?.dispatchEvent(new Event("load"));
-  widgetLoaded(frame, {
+  await widgetLoaded(frame, {
     data: 'chatwoot-widget:{"event":"loaded","config":{"authToken":"initial-session"}}',
   });
   window.dispatchEvent(new Event("chatwoot:ready"));
-  return { connection, frame, toggle, reset, visibility };
+  return { connection, frame, toggle, reset, visibility, attributes };
 }
 
 /** Match the pinned SDK's loaded message, without including credentials or chat data. */
 let sessionSequence = 0;
-function widgetLoaded(
+async function widgetLoaded(
   frame: HTMLIFrameElement,
   overrides: MessageEventInit = {},
 ) {
@@ -65,27 +88,118 @@ function widgetLoaded(
       ...overrides,
     }),
   );
+  for (let turn = 0; turn < 12; turn++) await Promise.resolve();
 }
 
 describe("fresh conversation", () => {
+  it("routes idle launcher clicks to customer selection and preserves active launcher behavior", async () => {
+    const choose = vi.fn();
+    const { connection, frame } = await readyConnection(choose);
+    const holder = document.createElement("div");
+    holder.id = "cw-bubble-holder";
+    holder.innerHTML =
+      '<button class="woot-widget-bubble unread-notification"><span>Chat</span></button>';
+    document.body.appendChild(holder);
+    const nativeClick = vi.fn();
+    holder.addEventListener("click", nativeClick);
+    try {
+      holder.querySelector("span")!.click();
+      expect(choose).toHaveBeenCalledTimes(1);
+      expect(nativeClick).not.toHaveBeenCalled();
+      connection.startNew("A");
+      holder.querySelector("span")!.click();
+      expect(choose).toHaveBeenCalledTimes(1);
+      await widgetLoaded(frame);
+      holder.querySelector("span")!.click();
+      expect(nativeClick).toHaveBeenCalledTimes(1);
+      expect(connection.customer?.id).toBe("A");
+    } finally {
+      connection.dispose();
+    }
+    holder.querySelector("span")!.click();
+    expect(nativeClick).toHaveBeenCalledTimes(2);
+    expect(choose).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps selection on end failure and clears it only on a trusted current-session end", async () => {
+    const { connection, frame, visibility, toggle } = await readyConnection();
+    const session = "owned-session";
+    const send = (
+      event: string,
+      identity = session,
+      origin = "https://support.example.test",
+    ) =>
+      widgetLoaded(frame, {
+        origin,
+        data: JSON.stringify({ event, session: identity }).replace(
+          /^/,
+          "chatwoot-widget:",
+        ),
+      });
+    try {
+      connection.startNew("A");
+      await widgetLoaded(frame, {
+        data: 'chatwoot-widget:{"event":"loaded","config":{"authToken":"owned-session"}}',
+      });
+      await send("veritycx-chat-ended", "old-session");
+      await send("veritycx-chat-ended", session, "https://other.example.test");
+      expect(connection.customer?.id).toBe("A");
+      await send("veritycx-chat-ending");
+      expect(connection.state).toBe("ending");
+      expect(connection.startNew("B")).toBe(false);
+      await send("veritycx-chat-end-failed");
+      expect(connection.state).toBe("ready");
+      expect(connection.customer?.id).toBe("A");
+      await send("veritycx-chat-ended");
+      expect(connection.hasSelection).toBe(false);
+      expect(connection.customer).toBeNull();
+      expect(connection.state).toBe("ready");
+      expect(toggle).toHaveBeenLastCalledWith("close");
+      expect(visibility).toHaveBeenLastCalledWith("show");
+      connection.startNew("B");
+      await widgetLoaded(frame);
+      await send("veritycx-chat-ended");
+      expect(connection.customer?.id).toBe("B");
+    } finally {
+      connection.dispose();
+    }
+  });
+  it("opens the selected chat without navigating or reloading its native session", async () => {
+    const { connection, frame, attributes } = await readyConnection();
+    try {
+      attributes.mockImplementation(() => {
+        expect(new URL(frame.src).hash).toBe("");
+      });
+      connection.startNew("A");
+      expect(new URL(frame.src).hash).toBe("");
+      await widgetLoaded(frame);
+      expect(connection.state).toBe("ready");
+      expect(connection.customer?.id).toBe("A");
+      expect(frame.src).toBe(
+        "https://support.example.test/widget?website_token=public-website-token&locale=en",
+      );
+    } finally {
+      connection.dispose();
+    }
+  });
   it("ignores readiness from earlier sessions of the same iframe during another reset", async () => {
     const { connection, frame, toggle } = await readyConnection();
     const previous =
       'chatwoot-widget:{"event":"loaded","config":{"authToken":"previous-session"}}';
     try {
       connection.startNew();
-      widgetLoaded(frame, { data: previous });
+      await widgetLoaded(frame, { data: previous });
       expect(connection.state).toBe("ready");
       toggle.mockClear();
       connection.startNew();
-      widgetLoaded(frame, {
+      await widgetLoaded(frame, {
         data: 'chatwoot-widget:{"event":"loaded","config":{"authToken":"initial-session"}}',
       });
-      widgetLoaded(frame, { data: previous });
-      widgetLoaded(frame, { data: 'chatwoot-widget:{"event":"loaded"}' });
+      await widgetLoaded(frame, { data: previous });
+      await widgetLoaded(frame, { data: 'chatwoot-widget:{"event":"loaded"}' });
       expect(connection.state).toBe("starting");
       expect(toggle).not.toHaveBeenCalledWith("open");
-      widgetLoaded(frame);
+      await widgetLoaded(frame);
       expect(connection.state).toBe("ready");
     } finally {
       connection.dispose();
@@ -105,13 +219,13 @@ describe("fresh conversation", () => {
       expect(reset).toHaveBeenCalledTimes(1);
       window.dispatchEvent(new Event("chatwoot:ready"));
       expect(connection.state).toBe("starting");
-      widgetLoaded(frame);
+      await widgetLoaded(frame);
       expect(connection.state).toBe("ready");
       expect(toggle).toHaveBeenLastCalledWith("open");
       expect(visibility).toHaveBeenLastCalledWith("show");
       expect(connection.startNew()).toBe(true);
       expect(reset).toHaveBeenCalledTimes(2);
-      widgetLoaded(frame);
+      await widgetLoaded(frame);
       expect(connection.state).toBe("ready");
     } finally {
       connection.dispose();
@@ -122,14 +236,14 @@ describe("fresh conversation", () => {
     const { connection, frame } = await readyConnection();
     try {
       connection.startNew();
-      widgetLoaded(frame, { origin: "https://other.example.test" });
-      widgetLoaded(frame, { source: window });
-      widgetLoaded(frame, { data: "chatwoot-widget:invalid JSON" });
-      widgetLoaded(frame, { data: "chatwoot-widget:null" });
-      widgetLoaded(frame, { data: { event: "loaded" } });
-      widgetLoaded(frame, { data: 'chatwoot-widget:{"event":"other"}' });
+      await widgetLoaded(frame, { origin: "https://other.example.test" });
+      await widgetLoaded(frame, { source: window });
+      await widgetLoaded(frame, { data: "chatwoot-widget:invalid JSON" });
+      await widgetLoaded(frame, { data: "chatwoot-widget:null" });
+      await widgetLoaded(frame, { data: { event: "loaded" } });
+      await widgetLoaded(frame, { data: 'chatwoot-widget:{"event":"other"}' });
       expect(connection.state).toBe("starting");
-      widgetLoaded(frame);
+      await widgetLoaded(frame);
       expect(connection.state).toBe("ready");
     } finally {
       connection.dispose();
@@ -143,7 +257,7 @@ describe("fresh conversation", () => {
       connection.startNew();
       await vi.advanceTimersByTimeAsync(15_000);
       expect(connection.state).toBe("unavailable");
-      widgetLoaded(frame);
+      await widgetLoaded(frame);
       expect(connection.state).toBe("unavailable");
       expect(toggle).not.toHaveBeenCalledWith("open");
     } finally {
@@ -159,7 +273,7 @@ describe("fresh conversation", () => {
       });
       expect(connection.startNew()).toBe(false);
       expect(connection.state).toBe("unavailable");
-      widgetLoaded(frame);
+      await widgetLoaded(frame);
       expect(toggle).not.toHaveBeenCalledWith("open");
     } finally {
       connection.dispose();
@@ -193,7 +307,7 @@ describe("fresh conversation", () => {
     const { connection, frame, reset, toggle } = await readyConnection();
     connection.startNew();
     connection.dispose();
-    widgetLoaded(frame);
+    await widgetLoaded(frame);
     expect(connection.startNew()).toBe(false);
     expect(reset).toHaveBeenCalledTimes(1);
     expect(toggle).not.toHaveBeenCalledWith("open");
@@ -235,7 +349,7 @@ describe("public configuration", () => {
 });
 
 describe("native widget connection", () => {
-  it("waits for native readiness, disables uploads, and opens the actual widget", async () => {
+  it("waits for native readiness and keeps the widget closed until explicit selection", async () => {
     const connection = new ChatConnection();
     const toggle = vi.fn();
     window.$chatwoot = { toggle, toggleBubbleVisibility: vi.fn() };
@@ -263,8 +377,9 @@ describe("native widget connection", () => {
     expect(connection.state).toBe("loading");
     window.dispatchEvent(new Event("chatwoot:ready"));
     expect(connection.state).toBe("ready");
-    expect(connection.open()).toBe(true);
-    expect(toggle).toHaveBeenCalledWith("open");
+    expect(connection.open()).toBe(false);
+    expect(window.chatwootSettings?.hideMessageBubble).toBe(true);
+    expect(toggle).not.toHaveBeenCalledWith("open");
     connection.dispose();
   });
 
@@ -325,5 +440,121 @@ describe("native widget connection", () => {
     expect(connection.state).toBe("unavailable");
     expect(document.head.querySelector("script[data-verity-chat]")).toBeNull();
     connection.dispose();
+  });
+});
+
+describe("customer selection tickets", () => {
+  it("replaces selection through A to B to no customer only on fresh sessions", async () => {
+    const { connection, frame, attributes } = await readyConnection();
+    try {
+      for (const id of ["A", "B", null]) {
+        expect(connection.startNew(id)).toBe(true);
+        await widgetLoaded(frame);
+        expect(connection.state).toBe("ready");
+        expect(connection.customer).toEqual(
+          id ? { id, name: `Customer ${id}` } : null,
+        );
+        expect(attributes).toHaveBeenLastCalledWith({
+          veritycx_selection: "selection-ticket",
+        });
+        const call = vi.mocked(fetch).mock.calls.at(-1);
+        expect(call?.[0]).toBe("/chat/selections");
+        expect(JSON.parse(String(call?.[1]?.body))).toEqual({
+          customer_id: id,
+          widget_token: expect.stringMatching(/^fresh-session-/),
+        });
+      }
+    } finally {
+      connection.dispose();
+    }
+  });
+
+  it("keeps the widget hidden while selection issuance is delayed and ignores disposal", async () => {
+    const { connection, frame, toggle, attributes } = await readyConnection();
+    let finish!: (response: Response) => void;
+    vi.mocked(fetch).mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    connection.startNew("A");
+    await widgetLoaded(frame);
+    expect(connection.state).toBe("starting");
+    expect(toggle).not.toHaveBeenCalledWith("open");
+    expect(connection.startNew("B")).toBe(false);
+    await widgetLoaded(frame);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    connection.dispose();
+    finish(
+      configResponse({
+        ticket: "late-ticket",
+        customer: { id: "A", name: "Customer A" },
+      }),
+    );
+    for (let turn = 0; turn < 12; turn++) await Promise.resolve();
+    expect(attributes).not.toHaveBeenCalled();
+    expect(toggle).not.toHaveBeenCalledWith("open");
+  });
+
+  it.each(["network", "wrong-customer", "missing-ticket", "sdk"])(
+    "fails closed on %s selection errors",
+    async (failure) => {
+      const { connection, frame, toggle, attributes } = await readyConnection();
+      try {
+        if (failure === "network")
+          vi.mocked(fetch).mockRejectedValue(new Error("private"));
+        if (failure === "wrong-customer")
+          vi.mocked(fetch).mockResolvedValue(
+            configResponse({
+              ticket: "ticket",
+              customer: { id: "B", name: "Customer B" },
+            }),
+          );
+        if (failure === "missing-ticket")
+          vi.mocked(fetch).mockResolvedValue(
+            configResponse({ customer: { id: "A", name: "Customer A" } }),
+          );
+        if (failure === "sdk")
+          attributes.mockImplementation(() => {
+            throw new Error("private");
+          });
+        connection.startNew("A");
+        await widgetLoaded(frame);
+        expect(connection.state).toBe("unavailable");
+        expect(toggle).not.toHaveBeenCalledWith("open");
+      } finally {
+        connection.dispose();
+      }
+    },
+  );
+
+  it("bounds a delayed selection request and ignores its late response", async () => {
+    vi.useFakeTimers();
+    const { connection, frame, toggle, attributes } = await readyConnection();
+    let finish!: (response: Response) => void;
+    vi.mocked(fetch).mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    try {
+      connection.startNew("A");
+      await widgetLoaded(frame);
+      await vi.advanceTimersByTimeAsync(15000);
+      expect(connection.state).toBe("unavailable");
+      finish(
+        configResponse({
+          ticket: "late-ticket",
+          customer: { id: "A", name: "Customer A" },
+        }),
+      );
+      for (let turn = 0; turn < 12; turn++) await Promise.resolve();
+      expect(attributes).not.toHaveBeenCalled();
+      expect(toggle).not.toHaveBeenCalledWith("open");
+    } finally {
+      connection.dispose();
+    }
   });
 });

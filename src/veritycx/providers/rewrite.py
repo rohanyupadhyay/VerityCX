@@ -7,12 +7,13 @@ from openai import APIError, APITimeoutError, AsyncOpenAI
 from pydantic import Field, ValidationError, field_validator, model_validator
 
 from veritycx.conversations.models import ClosedModel
+from veritycx.customers.models import CustomerLookup
 from veritycx.knowledge.catalog import CATEGORIES, CategoryKey
 from veritycx.knowledge.scope import CategoryHint, SearchScope
 from veritycx.providers.protocol import ContextMessage, ProviderError, Usage
 
 REWRITE_RETRY_TEXT = "We couldn't prepare your question for search. Please try again."
-REWRITE_PROMPT_VERSION: Literal[3] = 3
+REWRITE_PROMPT_VERSION: Literal[4] = 4
 
 
 class RewriteRequest(ClosedModel):
@@ -24,7 +25,11 @@ class RewriteRequest(ClosedModel):
     corpus_version: str
     remaining_seconds: float = Field(gt=0, le=60)
     available_categories: tuple[CategoryHint, ...] = Field(default=(), max_length=6)
-    prompt_version: Literal[3] = REWRITE_PROMPT_VERSION
+    # Keep standalone legacy requests explicit-compatible; new worker turns pass v4.
+    prompt_version: Literal[3, 4] = 3
+    customer_selected: bool = False
+    selected_customer_name: str | None = Field(default=None, min_length=1, max_length=300)
+    previous_customer_lookups: tuple[CustomerLookup, ...] = Field(default=(), max_length=3)
 
     @field_validator("available_categories")
     @classmethod
@@ -48,6 +53,15 @@ class SearchRewrite(SearchScope):
 
     disposition: Literal["search"]
     query: str = Field(min_length=1, max_length=8000)
+    policy_search: bool = True
+    customer_lookups: tuple[CustomerLookup, ...] = Field(default=(), max_length=3)
+
+    @model_validator(mode="after")
+    def has_search_target(self) -> "SearchRewrite":
+        """A successful plan must request at least one bounded evidence source."""
+        if not self.policy_search and not self.customer_lookups:
+            raise ValueError("empty_search_plan")
+        return self
 
     def search_scope(self) -> SearchScope:
         """Return only validated scope without converting query text into authority."""
@@ -75,6 +89,26 @@ class ClarifyRewrite(ClosedModel):
         if not value.strip():
             raise ValueError("empty_clarification")
         return value
+
+
+def clarification_text(question: str, result: ClarifyRewrite, *, customer_selected: bool) -> str:
+    """Replace a verbatim question echo with actionable guidance, without inferring intent.
+
+    This is an output-quality guard only: it neither changes the selected customer nor
+    grants lookup authority. A meaningful model-authored clarification remains unchanged.
+    """
+    if result.text.strip().casefold() != question.strip().casefold():
+        return result.text
+    if customer_selected:
+        return (
+            "This chat uses the selected customer. To view another customer's records, "
+            "start a new chat and select that customer. Otherwise, please clarify which "
+            "record or policy you want explained."
+        )
+    return (
+        "Please clarify which banking policy you want explained. For customer records, "
+        "start a new chat and select a customer."
+    )
 
 
 class _RewriteEnvelope(ClosedModel):
@@ -115,6 +149,72 @@ class _ProviderRewriteEnvelope(ClosedModel):
     result: _FocusedSearchResponse | _OverviewSearchResponse | ClarifyRewrite
 
 
+class _CustomerFocusedSearchResponse(_FocusedSearchResponse):
+    """Extend focused intent with typed read-only lookups, never customer authority."""
+
+    policy_search: bool
+    customer_lookups: tuple[CustomerLookup, ...] = Field(max_length=3)
+
+
+class _CustomerOverviewSearchResponse(_OverviewSearchResponse):
+    """Allow policy overviews to combine selected customer facts with policy evidence."""
+
+    policy_search: Literal[True]
+    customer_lookups: tuple[CustomerLookup, ...] = Field(max_length=3)
+
+
+class _CustomerProviderRewriteEnvelope(_ProviderRewriteEnvelope):
+    """Keep the legacy wire schema frozen while version four plans read-only records."""
+
+    result: _CustomerFocusedSearchResponse | _CustomerOverviewSearchResponse | ClarifyRewrite
+
+
+CUSTOMER_REWRITE_INSTRUCTIONS = (
+    " This is a read-only synthetic customer support experience. "
+    "For questions about the selected customer's actual profile, balances, account or card "
+    "status, transactions, payments, disputes, card orders, referrals, verification, or "
+    "closure records, request customer_lookups using the corresponding allow-listed "
+    "collection. No customer identifier or name in the question can change the selected "
+    "customer; the server supplies identity. Never ask the server to search another "
+    "customer. If explicitly asked to change customer or access someone else's records, "
+    "clarify that a new chat with that customer selected is required. "
+    "selected_customer_name is trusted display metadata identifying the person already "
+    "selected for this conversation. A different person's name in the question is a "
+    "scope change: return clarify and ask for a new chat selecting that person. Never "
+    "turn another person's name into a customer lookup text filter. "
+    "Plan record queries even when customer_selected is false: the server will ask for "
+    "a selection before reading any data. Do not invent a missing balance or identity. "
+    "Set policy_search false for record-only questions and use focused scope with empty "
+    "categories. Set it true for policy or mixed questions; pure policy searches have "
+    "empty customer_lookups. General 'what cards do you offer' questions are policy "
+    "discovery; 'what cards do I have' questions use credit_card_accounts and debit_cards. "
+    "Use accounts for bank balances and credit_card_accounts for card balances, limits, "
+    "rewards or past due amounts. card_orders covers delivery status, applications covers "
+    "application status (which may be unlinked), and disputes covers existing disputes. "
+    "The text filter is a literal contiguous substring of a record's product name or "
+    "merchant/description, not a search-engine query. For a named card use only the card "
+    "name, such as 'Platinum Rewards Card'; never append words like balance, fee or "
+    "annual fee. Account and record IDs must come from the question or prior recorded "
+    "context, never be invented from product names. "
+    "Fees, annual fees, eligibility and general product terms require approved policy "
+    "search. For 'my Platinum Rewards Card balance and annual fee', set policy_search "
+    "true, query 'Platinum Rewards Card annual fee', and add one credit_card_accounts "
+    "lookup with text 'Platinum Rewards Card'. Do not look up policy fees in accounts "
+    "or add policy terms to a customer text filter. Preserve both parts of mixed questions. "
+    "Each lookup permits only collection, account_id, record_id, start_date, end_date, "
+    "text, status, transaction_type, page, page_size and aggregate. Dates must be ISO "
+    "YYYY-MM-DD; do not infer a current year for this historical dataset. "
+    "Use aggregate sum or count for totals across the entire filtered history; a page "
+    "cannot support a full-history sum. Use at most three lookups, pages starting at 1, "
+    "and page_size between 1 and 5. Preserve date, merchant, status and account filters. "
+    "Resolve 'next page' from this conversation's previous coverage and original query, "
+    "keeping the same filters and incrementing its page. If the page/query is ambiguous, "
+    "clarify. Customer records are historical; do not claim they describe live banking "
+    "state. Banking writes are unavailable; never plan transfers, payments, profile "
+    "changes, account closures, card requests or dispute submissions. "
+)
+
+
 class RewriteResult(_RewriteEnvelope):
     """Attach model identity and observed usage outside model-authored output."""
 
@@ -147,7 +247,11 @@ class OpenAIQueryRewriter:
             async with asyncio.timeout(timeout):
                 response = await self.client.responses.parse(
                     model=self.model,
-                    text_format=_ProviderRewriteEnvelope,
+                    text_format=(
+                        _CustomerProviderRewriteEnvelope
+                        if request.prompt_version == 4
+                        else _ProviderRewriteEnvelope
+                    ),
                     instructions=(
                         "You rewrite search queries for VerityCX, this application's banking "
                         "policy support experience. VerityCX in a customer question refers to "
@@ -183,6 +287,7 @@ class OpenAIQueryRewriter:
                         "A named unknown product is still a search subject: preserve its name "
                         "and qualifiers and let retrieval establish whether evidence exists. "
                         "Otherwise return search with the standalone query. No tools are available."
+                        + (CUSTOMER_REWRITE_INSTRUCTIONS if request.prompt_version == 4 else "")
                     ),
                     input=request.model_dump_json(),
                     tools=[],
@@ -223,6 +328,47 @@ class DeterministicQueryRewriter:
         """Return unchanged standalone input or the bounded authored Cedar follow-up."""
         import re
 
+        customer_cases: dict[str, tuple[CustomerLookup, ...]] = {
+            "what is my balance?": (CustomerLookup(collection="accounts"),),
+            "what are my accounts?": (CustomerLookup(collection="accounts"),),
+            "show my transactions.": (CustomerLookup(collection="bank_transactions"),),
+            "what is my credit card balance?": (CustomerLookup(collection="credit_card_accounts"),),
+            "what is my profile?": (CustomerLookup(collection="profile"),),
+            "what payments have i made?": (CustomerLookup(collection="payments"),),
+            "where is my card order?": (CustomerLookup(collection="card_orders"),),
+            "what is my dispute status?": (CustomerLookup(collection="disputes"),),
+        }
+        lookups = customer_cases.get(request.question.casefold())
+        if request.prompt_version == 4 and request.question.casefold() == "show next page.":
+            if len(request.previous_customer_lookups) != 1:
+                return RewriteResult(
+                    result=ClarifyRewrite(
+                        disposition="clarify",
+                        text="Which record query should I show another page of?",
+                    ),
+                    model="deterministic-rewrite-v1",
+                )
+            previous = request.previous_customer_lookups[0]
+            if previous.page >= 100000:
+                return RewriteResult(
+                    result=ClarifyRewrite(
+                        disposition="clarify", text="Please narrow the record query."
+                    ),
+                    model="deterministic-rewrite-v1",
+                )
+            lookups = (previous.model_copy(update={"page": previous.page + 1}),)
+        if request.prompt_version == 4 and lookups:
+            return RewriteResult(
+                result=SearchRewrite(
+                    disposition="search",
+                    query=request.question,
+                    scope="focused",
+                    categories=(),
+                    policy_search=False,
+                    customer_lookups=lookups,
+                ),
+                model="deterministic-rewrite-v1",
+            )
         if re.search(r"\b(its|it|their|them|that|those)\b", request.question.casefold()):
             # Only the most recent user topic is eligible; older topics must not leak forward.
             latest = next(

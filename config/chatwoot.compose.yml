@@ -2,7 +2,9 @@
 # Isolated local deployment. Invoke through scripts/setup_chatwoot.py for ownership checks.
 name: veritycx-chatwoot
 x-chatwoot: &chatwoot
-  image: chatwoot/chatwoot:v4.19.1
+  image: veritycx/chatwoot:v4.19.1-conversation-only
+  build:
+    context: ./chatwoot-widget
   network_mode: host
   env_file:
     - ${VERITYCX_CHATWOOT_LOCAL_ROOT:?run setup_chatwoot.py}/compose.env
