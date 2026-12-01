@@ -429,7 +429,8 @@ def _official_bytes() -> tuple[bytes, str]:
         raise CustomerDataError("customer_source_changed")
     expected = config.upstream.commit_sha
     if (
-        _git(paths.checkout, "rev-parse", "--show-toplevel") != str(paths.checkout)
+        Path(_git(paths.checkout, "rev-parse", "--show-toplevel")).resolve()
+        != paths.checkout.resolve()
         or _git(paths.checkout, "rev-parse", "HEAD") != expected
         or _git(paths.checkout, "rev-parse", f"refs/tags/{config.upstream.tag}^{{commit}}")
         != expected
