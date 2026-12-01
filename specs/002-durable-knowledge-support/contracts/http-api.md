@@ -105,3 +105,29 @@ stale pauses, busy control jobs, failed-resume polling, fresh-pause retries, ope
 corrupt state and storage outage before acceptance. Test health without credentials
 and verify no internal configuration is disclosed. Use real database integration for uniqueness and
 commit-order guarantees; HTTP mocks alone cannot prove them.
+
+# Read-only customer extension
+
+The selected-customer increment extends the historical documents-only contract without
+changing authenticated conversation ownership. `POST /conversations` accepts an optional
+nullable `customer_id`, validated against the fixed synthetic/official source. Selected
+create/read responses additionally include `customer_id`, `customer_name` and
+`customer_source_id`; legacy no-customer responses retain their shape. The selection is
+immutable. Identical selected-create retries recover the original binding even if the
+source later becomes unavailable; changed selections conflict.
+
+`GET /chat/customers` returns only `{available,source_id,customers:[{id,name}]}` with no-store
+caching. Source failure yields an unavailable empty directory; no-customer chat still works.
+`POST /chat/selections` accepts `{customer_id: string|null, widget_token: string}` and returns
+`{ticket,customer:{id,name}|null}`. It verifies the credential against the configured widget
+contact and rejects an already established widget thread. The server stores only the ticket
+hash with a 15-minute unclaimed expiry. The native widget carries `veritycx_selection` into
+its first message; signed intake verifies the actual contact before atomically consuming the
+ticket. A ticket cannot select another thread, source or customer after binding. Widget
+credentials never enter URLs, durable storage, logs or frontend persistence.
+
+The directory is explicitly a local synthetic-persona demo. It is not production banking
+authentication. No bulk customer-record endpoint or banking mutation is exposed. Customer
+record citations carry `source_kind: "customer"`; they do not resolve through public policy
+document endpoints. Missing selections, unavailable sources and unsupported operations are
+explained honestly by the chatbot.

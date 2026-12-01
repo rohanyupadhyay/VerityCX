@@ -12,3 +12,5 @@ uv.lock text eol=lf
 *.tsx text eol=lf
 *.css text eol=lf
 *.json text eol=lf
+# Unified patch context deliberately includes a leading space on blank lines.
+config/chatwoot-widget/*.patch text eol=lf whitespace=-blank-at-eol

@@ -138,7 +138,7 @@ def test_category_overview_records_coverage_and_current_prompt(test_database_url
             published = TurnResult.model_validate_json(json.dumps(row["result"]))
             assert published.text.endswith(OVERVIEW_SCOPE_NOTE)
             assert {item.document_id for item in published.citations} == expected
-            assert journal["prompt_version"] == 3 and journal["retrieval_mode"] == "category"
+            assert journal["prompt_version"] == 4 and journal["retrieval_mode"] == "category"
             assert journal["search_scope"] == "category_overview"
             assert journal["category_keys"] == ["cards"]
             assert journal["eligible_document_count"] == journal["represented_document_count"] == 3
@@ -291,6 +291,7 @@ def test_successful_overview_rewrite_reuses_ledger_and_rejects_changed_hints(
                 corpus_version=manifest.corpus_version,
                 remaining_seconds=60.0,
                 available_categories=category_hints(manifest.catalog_index),
+                prompt_version=4,
             )
             await invoke_rewriter(
                 rewrite, RewriteLedger(pool), job, request, Settings().effective_rewrite_model

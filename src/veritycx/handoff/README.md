@@ -110,3 +110,32 @@ Pinned source references:
 - [Current ownership response](https://github.com/chatwoot/chatwoot/blob/v4.19.1/app/views/api/v1/conversations/partials/_conversation.json.jbuilder)
 - [Pinned AgentBot endpoint authorization](https://github.com/chatwoot/chatwoot/blob/v4.19.1/app/controllers/concerns/access_token_auth_helper.rb)
 - [Message creation API](https://github.com/chatwoot/chatwoot/blob/v4.19.1/app/controllers/api/v1/accounts/conversations/messages_controller.rb)
+
+## Fresh-widget customer binding
+
+Before opening a fresh widget, the browser obtains an opaque ticket from the
+[selection endpoint](../service/customers.py) and passes it through the native
+`setConversationCustomAttributes({veritycx_selection: ticket})` SDK method.
+[client.py](./client.py) verifies the ephemeral widget credential with the configured
+website token on `GET /api/v1/widget/contact` and `GET /api/v1/widget/conversations`.
+Only an empty conversation object establishes a fresh session. The widget credential
+is sent only in `X-Auth-Token`, never retained in application storage or URLs.
+
+For the first incoming signed message carrying selection metadata, intake makes a
+privileged conversation read and verifies its top-level account/inbox IDs and the
+contact at `meta.sender.id`. Ticket consumption and customer-bound parent insertion
+commit atomically. Status-only webhooks cannot create a parent before that first
+message. Invalid metadata rejects creation; existing parents ignore later metadata,
+including malformed tickets, and always retain their original binding. Historical
+threads without tickets remain policy-only. Human handoff notes include the selected
+synthetic customer's name/ID from the durable parent, without changing ownership or
+resumption authority.
+
+The contact projection follows the pinned
+[privileged conversation builder](https://github.com/chatwoot/chatwoot/blob/v4.19.1/app/views/api/v1/conversations/partials/_conversation.json.jbuilder),
+[widget contact builder](https://github.com/chatwoot/chatwoot/blob/v4.19.1/app/views/api/v1/widget/contacts/show.json.jbuilder),
+and [widget thread builder](https://github.com/chatwoot/chatwoot/blob/v4.19.1/app/views/api/v1/widget/conversations/index.json.jbuilder).
+Mock-transport and native database cases are in
+[unit tests](../../../tests/support/unit/test_customer_selections.py) and
+[integration tests](../../../tests/support/integration/test_customer_selections.py).
+These adapter contracts do not establish live-widget acceptance.

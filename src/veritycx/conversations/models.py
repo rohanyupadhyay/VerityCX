@@ -60,7 +60,9 @@ def parse_json(payload: bytes) -> object:
 
 
 class CreateInput(VersionedModel):
-    """Accept a create intent with no customer-selected identity or source."""
+    """Accept optional synthetic persona selection; owner identity remains authenticated."""
+
+    customer_id: str | None = Field(default=None, min_length=1, max_length=200)
 
 
 class TurnInput(VersionedModel):
@@ -106,6 +108,7 @@ class Citation(ClosedModel):
     document_id: str
     section_id: str
     title: str
+    source_kind: Literal["policy", "customer"] = "policy"
 
 
 class TurnResult(ClosedModel):
@@ -127,6 +130,9 @@ class CreateResponse(VersionedModel):
     revision: int
     status: str
     expires_at: str
+    customer_id: str | None = None
+    customer_source_id: str | None = None
+    customer_name: str | None = None
 
 
 class ResumeFailure(ClosedModel):

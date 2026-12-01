@@ -1,6 +1,9 @@
 /** Validate public Chatwoot settings and coordinate one bounded native widget lifecycle. */
 
-export type ChatState = "loading" | "starting" | "ready" | "unavailable";
+import { issueSelection, type CustomerSummary } from "./customers";
+
+export type ChatState =
+  "loading" | "starting" | "ending" | "ready" | "unavailable";
 export type ChatConfig =
   { enabled: false } | { enabled: true; baseUrl: string; websiteToken: string };
 
@@ -11,6 +14,10 @@ interface ChatwootWidget {
   toggleBubbleVisibility(state: "show" | "hide"): void;
   /** Forget the anonymous browser session without resolving or deleting its conversation. */
   reset?: () => void;
+  /** Queue an opaque selection ticket before the first native message creates a thread. */
+  setConversationCustomAttributes?: (attributes: {
+    veritycx_selection: string;
+  }) => void;
 }
 
 declare global {
@@ -79,11 +86,41 @@ export class ChatConnection {
   private widgetOrigin: string | undefined;
   private resetFrame: HTMLIFrameElement | undefined;
   private readonly seenSessions = new Set<string>();
+  private selectedCustomer: CustomerSummary | null = null;
+  private established = false;
+  private pendingCustomerId: string | null = null;
+  private selectionPending = false;
+  private activeSession: string | undefined;
   private readonly listeners = new Set<() => void>();
+
+  constructor(private readonly onNewChat: () => void = () => {}) {}
+
+  /** Intercept only the native launcher when it has no trusted active chat. */
+  private readonly onLauncherClick = (event: MouseEvent): void => {
+    if (
+      !(event.target instanceof Element) ||
+      !event.target.closest("#cw-bubble-holder button.woot-widget-bubble")
+    )
+      return;
+    if (this.state === "ready" && this.established) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (!this.disposed && this.state === "ready") this.onNewChat();
+  };
 
   /** Expose connection state without allowing callers to bypass readiness checks. */
   get state(): ChatState {
     return this.currentState;
+  }
+
+  /** Expose only the server-confirmed persona label, never the session credential. */
+  get customer(): CustomerSummary | null {
+    return this.selectedCustomer;
+  }
+
+  /** A reload requires a new explicit selection before the native bubble may reopen. */
+  get hasSelection(): boolean {
+    return this.established;
   }
 
   /** Subscribe to state transitions; the returned function releases the subscription. */
@@ -108,6 +145,8 @@ export class ChatConnection {
       return;
     }
     clearTimeout(this.timer);
+    this.hideWidget();
+    window.$chatwoot?.toggleBubbleVisibility("show");
     this.setState("ready");
   };
 
@@ -130,6 +169,7 @@ export class ChatConnection {
     window.removeEventListener("chatwoot:ready", this.onReady);
     window.removeEventListener("chatwoot:error", this.fail);
     this.clearWidgetListener();
+    document.removeEventListener("click", this.onLauncherClick, true);
     this.script?.remove();
     this.hideWidget();
     this.setState("unavailable");
@@ -139,6 +179,7 @@ export class ChatConnection {
   async start(): Promise<void> {
     if (this.started || this.disposed) return;
     this.started = true;
+    document.addEventListener("click", this.onLauncherClick, true);
     this.timer = setTimeout(this.fail, 10_000);
     try {
       const response = await fetch("/chat/config", {
@@ -165,7 +206,7 @@ export class ChatConnection {
       this.timer = setTimeout(this.fail, 15_000);
       this.widgetOrigin = config.baseUrl;
       window.chatwootSettings = {
-        hideMessageBubble: false,
+        hideMessageBubble: true,
         position: "right",
         locale: "en",
         darkMode: "light",
@@ -207,7 +248,12 @@ export class ChatConnection {
 
   /** Open the actual widget only after it signals readiness. */
   open(): boolean {
-    if (this.disposed || this.state !== "ready" || !window.$chatwoot)
+    if (
+      this.disposed ||
+      this.state !== "ready" ||
+      !this.established ||
+      !window.$chatwoot
+    )
       return false;
     try {
       window.$chatwoot.toggle("open");
@@ -223,6 +269,7 @@ export class ChatConnection {
     window.removeEventListener("message", this.onWidgetLoaded);
     this.resetFrame = undefined;
     this.seenSessions.clear();
+    this.activeSession = undefined;
   }
 
   /** Chatwoot v4.19.1 suppresses chatwoot:ready after reset; observe its loaded message. */
@@ -247,6 +294,37 @@ export class ChatConnection {
       return;
     }
     if (
+      typeof payload === "object" &&
+      payload !== null &&
+      "event" in payload &&
+      [
+        "veritycx-chat-ending",
+        "veritycx-chat-end-failed",
+        "veritycx-chat-ended",
+      ].includes(String(payload.event))
+    ) {
+      if (
+        !this.established ||
+        !this.activeSession ||
+        !("session" in payload) ||
+        payload.session !== this.activeSession
+      )
+        return;
+      if (payload.event === "veritycx-chat-ending") this.setState("ending");
+      else if (payload.event === "veritycx-chat-end-failed")
+        this.setState("ready");
+      else {
+        this.established = false;
+        this.selectedCustomer = null;
+        this.activeSession = undefined;
+        this.pendingCustomerId = null;
+        window.$chatwoot?.toggle("close");
+        window.$chatwoot?.toggleBubbleVisibility("show");
+        this.setState("ready");
+      }
+      return;
+    }
+    if (
       typeof payload !== "object" ||
       payload === null ||
       !("event" in payload) ||
@@ -256,27 +334,59 @@ export class ChatConnection {
       payload.config === null ||
       !("authToken" in payload.config) ||
       typeof payload.config.authToken !== "string" ||
-      !payload.config.authToken
+      !payload.config.authToken ||
+      payload.config.authToken.length > 16384
     )
       return;
     // Reset reuses the same WindowProxy. Reject earlier sessions' queued loaded messages.
     const session = payload.config.authToken;
     if (this.seenSessions.has(session)) return;
     this.seenSessions.add(session);
-    if (this.state !== "starting") return;
-    clearTimeout(this.timer);
-    this.resetFrame = undefined;
+    if (this.state !== "starting" || this.selectionPending) return;
+    this.selectionPending = true;
+    void this.prepareSelection(session, frame);
+  };
+
+  /** Keep reset and ticket issuance within the same timeout and iframe generation. */
+  private async prepareSelection(
+    session: string,
+    frame: HTMLIFrameElement,
+  ): Promise<void> {
     try {
-      window.$chatwoot!.toggleBubbleVisibility("show");
-      window.$chatwoot!.toggle("open");
+      const selection = await issueSelection(
+        this.pendingCustomerId,
+        session,
+        this.request.signal,
+      );
+      if (
+        this.disposed ||
+        this.state !== "starting" ||
+        this.resetFrame !== frame ||
+        !frame.isConnected ||
+        document.getElementById("chatwoot_live_chat_widget") !== frame
+      )
+        return;
+      const widget = window.$chatwoot;
+      if (!widget?.setConversationCustomAttributes)
+        throw new Error("Selection metadata unavailable");
+      widget.setConversationCustomAttributes({
+        veritycx_selection: selection.ticket,
+      });
+      widget.toggle("open");
+      widget.toggleBubbleVisibility("show");
+      clearTimeout(this.timer);
+      this.resetFrame = undefined;
+      this.selectedCustomer = selection.customer;
+      this.activeSession = session;
+      this.established = true;
       this.setState("ready");
     } catch {
       this.fail();
     }
-  };
+  }
 
   /** Start a separate anonymous conversation; the native bubble can reopen the current one. */
-  startNew(): boolean {
+  startNew(customerId: string | null = null): boolean {
     if (this.disposed || this.state !== "ready") return false;
     const widget = window.$chatwoot;
     const frame = document.getElementById("chatwoot_live_chat_widget");
@@ -288,10 +398,16 @@ export class ChatConnection {
       this.fail();
       return false;
     }
+    this.pendingCustomerId = customerId;
+    this.selectionPending = false;
+    this.established = false;
+    this.selectedCustomer = null;
+    this.activeSession = undefined;
     this.setState("starting");
     this.resetFrame = frame;
     this.timer = setTimeout(this.fail, 15_000);
     try {
+      widget.toggle("close");
       widget.toggleBubbleVisibility("hide");
       widget.reset();
       return true;
@@ -309,6 +425,7 @@ export class ChatConnection {
     window.removeEventListener("chatwoot:ready", this.onReady);
     window.removeEventListener("chatwoot:error", this.fail);
     this.clearWidgetListener();
+    document.removeEventListener("click", this.onLauncherClick, true);
     if (this.script) {
       this.script.onload = null;
       this.script.onerror = null;

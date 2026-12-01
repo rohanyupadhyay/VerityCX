@@ -2,7 +2,27 @@
 
 # knowledge
 
-Approved document ingestion and bounded lexical retrieval.
+Approved document ingestion, public policy publication, and bounded lexical retrieval.
+
+## Boundary with customer records
+
+This module's corpus remains documents-only. The separately authorized
+[customer adapter](../customers/README.md) reads the configured pinned banking database and builds
+scoped record evidence outside the manifest, index, catalog, and public policy endpoints. A document
+corpus approval does not authorize arbitrary database inputs, and a verified customer source does not
+make its records public policies. Feature 002's historical documents-only specification describes its
+original increment; the later
+[selected-customer design](../../../docs/superpowers/specs/2026-11-19-selected-customer-support-design.md)
+defines the read-only record extension.
+
+Shared evidence models distinguish `source_kind='policy'` from `source_kind='customer'`, defaulting
+historical evidence to policy. The orchestration layer can combine approved policy passages with
+bounded customer facts while preserving selected-source citation checks and the combined six-section,
+12,000-character budget. The customer adapter independently verifies its pinned database and source
+identity; customer identity comes from immutable conversation selection, never the query plan.
+Customer queries cannot expose records through document URLs or product discovery. Public policy
+browsing and no-customer conversations retain their document-only behavior. Banking operations and
+real customer authentication remain unavailable.
 
 ## Retrieval version 3
 
@@ -97,7 +117,7 @@ fail closed when approval is missing or sources change.
 Prepare with `uv run python scripts/manage_support.py corpus prepare --mode synthetic`, then review
 and run `uv run python scripts/manage_support.py corpus approve --hash HASH`. Artifacts live under
 ignored `.cache/support/corpora/`. Source changes fail closed; no automatic reapproval, embeddings,
-request-time web fetching, task evaluation or banking-record reads. The derived index is not trusted on restore;
+request-time web fetching, task evaluation or banking-record reads within this module. The derived index is not trusted on restore;
 verified source bytes reconstruct sections. Live grounding review remains pending.
 
 `startup.ensure_corpus(mode)` is used only by the customer app supervisor. Under the
@@ -113,4 +133,4 @@ Dependencies are pinned in root `pyproject.toml`; install with `uv sync --locked
 Run `uv run ruff check src/veritycx/knowledge`, `uv run mypy` and
 `uv run pytest tests/support -m "not support_db and not live"` from the repository root.
 Native database tests additionally require the dedicated test runtime/admin DSNs described in
-[quickstart](../../../../specs/002-durable-knowledge-support/quickstart.md).
+[quickstart](../../../specs/002-durable-knowledge-support/quickstart.md).

@@ -181,3 +181,24 @@ Offline tests cover deterministic ranking, schema validation, missing sources, c
 the six adversarial categories. They do not substitute for the live grounding review. Evidence
 records contain case IDs, outcome/rubric and configuration; official document bodies and evaluation
 answers remain excluded from tracked artifacts.
+
+# Read-only customer extension
+
+New worker rewrite prompt 4 adds `customer_selected` and prior completed customer lookup
+plans to request metadata. The result adds `policy_search` and up to three typed
+`customer_lookups`. A lookup selects a fixed record collection and bounded account/record,
+date, text, status, paging and aggregate filters; it cannot select a customer, source path,
+SQL expression or write operation. The conversation supplies scope and source identity.
+
+Answer prompt 4 consumes scoped customer-record sections and, for mixed questions,
+approved policy evidence. The existing six-section, 12,000-character evidence and
+8,000-character publication caps remain. Each section carries a source kind; independent
+publication checks still reject unselected IDs and preserve customer/policy labels. Exact
+counts/sums and coverage metadata are constructed server-side before pagination. Partial
+selection gets an application-owned note with budget reserved before generation.
+
+Pure policy answers retain answer prompt 3. Legacy rewrite prompt-3 callers remain supported;
+current worker reservations and regression provenance record rewrite version 4. Historical
+completed answers remain readable; incompatible pending journal identities fail closed
+without additional provider calls. No model tools, automatic retries or banking writes
+are added. Customer-source data never enters the public policy corpus or trace bodies.

@@ -86,3 +86,17 @@ Its per-input/version passage caches and shared language resources are explicit;
 missing labels, exclusions, failures and metric denominators stay visible.
 `retrieval_comparison_report.py` renders the same observations as Markdown through
 the standalone comparison CLI. These results cannot establish live model quality.
+
+[customers.py](./customers.py) exposes public demo-only `GET /chat/customers` with
+`{available,source_id,customers:[{id,name}]}` and `Cache-Control: no-store`. Source
+failure returns unavailable with an empty directory and still permits no-customer
+chats. `POST /chat/selections` accepts only `{customer_id,widget_token}` and returns
+`{ticket,customer}` after fresh-widget verification. The credential is transient,
+the ticket expires after 15 minutes unclaimed, and no financial records appear in
+these endpoints. A null customer does not load the customer source.
+
+Authenticated `POST /conversations` optionally accepts `customer_id`; the service
+validates it against the active source and binds its name/source identity without
+changing the authenticated owner. Selected create/read responses add `customer_id`,
+`customer_source_id` and `customer_name`; no-customer responses keep their historical
+shape. Subsequent messages cannot select a different customer.

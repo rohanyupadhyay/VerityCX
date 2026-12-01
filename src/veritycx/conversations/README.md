@@ -21,3 +21,10 @@ Install from the repository root with `uv sync --locked --link-mode=copy`.
 Run `uv run ruff check src/veritycx/conversations`, `uv run mypy` and
 `uv run pytest tests/support/unit/test_models.py`. Native database tests require the
 separate test credentials described in the [quickstart](../../../../specs/002-durable-knowledge-support/quickstart.md).
+
+`CreateInput.customer_id` optionally selects a synthetic demo persona. The service
+resolves and validates its source/name; caller-owned source IDs or display names are
+not accepted. Selected response projections expose the immutable customer ID, source
+identity and display name. No-customer creation remains compatible with historical
+wire responses and idempotency digests, and the authenticated owner remains separate
+from the selected customer.

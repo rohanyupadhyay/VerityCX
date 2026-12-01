@@ -102,10 +102,12 @@ export function BankPages({
   state,
   onOpen,
   onRetryChat = () => window.location.reload(),
+  chatContext,
 }: {
   state: ChatState;
   onOpen: () => void;
   onRetryChat?: () => void;
+  chatContext?: string | undefined;
 }): ReactElement {
   const [location, setLocation] = useState(
     () => window.location.pathname + window.location.search,
@@ -232,10 +234,16 @@ export function BankPages({
           ? "VerityCX chat is ready"
           : state === "starting"
             ? "Starting a new chat"
-            : state === "loading"
-              ? "VerityCX chat is connecting"
-              : "VerityCX chat is currently unavailable"}{" "}
-        · Bank information is available independently.
+            : state === "ending"
+              ? "Ending chat"
+              : state === "loading"
+                ? "VerityCX chat is connecting"
+                : "VerityCX chat is currently unavailable"}{" "}
+        {chatContext
+          ? `· ${chatContext}`
+          : state === "unavailable"
+            ? "· You can still browse bank information."
+            : ""}
       </p>
       {state === "unavailable" && (
         <button
@@ -513,9 +521,11 @@ export function BankPages({
               <p role="status">
                 {state === "starting"
                   ? "Starting a new chat. You can keep reading."
-                  : state === "loading"
-                    ? "Chat is connecting. You can keep reading."
-                    : "Chat is currently unavailable. You can still read every policy."}
+                  : state === "ending"
+                    ? "Ending chat. You can keep reading."
+                    : state === "loading"
+                      ? "Chat is connecting. You can keep reading."
+                      : "Chat is currently unavailable. You can still read every policy."}
               </p>
             )}
           </aside>

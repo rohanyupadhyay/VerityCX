@@ -1,0 +1,238 @@
+{
+  "users": {
+    "data": {
+      "alice": {
+        "user_id": "alice",
+        "name": "Alice Example",
+        "email": "alice@example.invalid"
+      },
+      "bob": {
+        "user_id": "bob",
+        "name": "Bob Example",
+        "email": "bob@example.invalid"
+      }
+    },
+    "notes": "Project-authored test records."
+  },
+  "accounts": {
+    "data": {
+      "alice-bank": {
+        "account_id": "alice-bank",
+        "user_id": "alice",
+        "status": "open",
+        "current_holdings": "100.20"
+      },
+      "bob-bank": {
+        "account_id": "bob-bank",
+        "user_id": "bob",
+        "status": "open",
+        "current_holdings": "999.00"
+      }
+    },
+    "notes": "Project-authored test records."
+  },
+  "debit_cards": {
+    "data": {
+      "alice-card": {
+        "card_id": "alice-card",
+        "user_id": "alice",
+        "account_id": "alice-bank",
+        "last_4_digits": "1111",
+        "cvv": "777",
+        "full_card_number": "4111111111111111",
+        "status": "active"
+      },
+      "bob-card": {
+        "card_id": "bob-card",
+        "user_id": "bob",
+        "account_id": "bob-bank"
+      },
+      "contradictory-card": {
+        "card_id": "contradictory-card",
+        "user_id": "alice",
+        "account_id": "bob-bank"
+      }
+    },
+    "notes": "Project-authored test records."
+  },
+  "credit_card_accounts": {
+    "data": {
+      "alice-credit": {
+        "account_id": "alice-credit",
+        "user_id": "alice",
+        "current_balance": "10.00",
+        "status": "active"
+      },
+      "bob-credit": {
+        "account_id": "bob-credit",
+        "user_id": "bob",
+        "current_balance": "900.00"
+      }
+    },
+    "notes": "Project-authored test records."
+  },
+  "bank_account_transaction_history": {
+    "data": {
+      "alice-tx-1": {
+        "transaction_id": "alice-tx-1",
+        "account_id": "alice-bank",
+        "date": "2025-01-01",
+        "description": "Market",
+        "amount": 0.1,
+        "type": "purchase",
+        "status": "posted"
+      },
+      "alice-tx-2": {
+        "transaction_id": "alice-tx-2",
+        "account_id": "alice-bank",
+        "date": "2025-01-02",
+        "description": "Market",
+        "amount": 0.1,
+        "type": "purchase",
+        "status": "posted"
+      },
+      "alice-tx-3": {
+        "transaction_id": "alice-tx-3",
+        "account_id": "alice-bank",
+        "date": "2025-01-03",
+        "description": "Market",
+        "amount": 0.1,
+        "type": "purchase",
+        "status": "posted"
+      },
+      "alice-tx-4": {
+        "transaction_id": "alice-tx-4",
+        "account_id": "alice-bank",
+        "date": "2025-01-04",
+        "description": "Market",
+        "amount": 0.1,
+        "type": "purchase",
+        "status": "posted"
+      },
+      "alice-tx-5": {
+        "transaction_id": "alice-tx-5",
+        "account_id": "alice-bank",
+        "date": "2025-01-05",
+        "description": "Market",
+        "amount": 0.1,
+        "type": "purchase",
+        "status": "posted"
+      },
+      "alice-tx-6": {
+        "transaction_id": "alice-tx-6",
+        "account_id": "alice-bank",
+        "date": "2025-01-06",
+        "description": "Market",
+        "amount": 0.1,
+        "type": "purchase",
+        "status": "posted"
+      },
+      "alice-tx-7": {
+        "transaction_id": "alice-tx-7",
+        "account_id": "alice-bank",
+        "date": "2025-01-07",
+        "description": "Market",
+        "amount": 0.1,
+        "type": "purchase",
+        "status": "posted"
+      },
+      "bob-tx": {
+        "transaction_id": "bob-tx",
+        "account_id": "bob-bank",
+        "amount": 999.0
+      },
+      "contradictory-tx": {
+        "transaction_id": "contradictory-tx",
+        "account_id": "bob-bank",
+        "user_id": "alice",
+        "amount": 999.0
+      }
+    },
+    "notes": "Project-authored test records."
+  },
+  "credit_card_transaction_history": {
+    "data": {
+      "alice-credit-linked": {
+        "transaction_id": "alice-credit-linked",
+        "user_id": "alice",
+        "credit_card_account_id": "alice-credit",
+        "transaction_amount": "2.10",
+        "transaction_date": "2025-01-01",
+        "merchant_name": "Bookshop"
+      },
+      "alice-credit-unlinked": {
+        "transaction_id": "alice-credit-unlinked",
+        "user_id": "alice",
+        "transaction_amount": "3.20",
+        "transaction_date": "2025-01-02"
+      },
+      "bad-credit": {
+        "transaction_id": "bad-credit",
+        "user_id": "alice",
+        "credit_card_account_id": "bob-credit",
+        "transaction_amount": "999.00"
+      }
+    },
+    "notes": "Project-authored test records."
+  },
+  "referrals": {
+    "data": {
+      "alice-referral": {
+        "referral_id": "alice-referral",
+        "referrer_id": "alice",
+        "referral_status": "pending"
+      },
+      "bob-only": {
+        "referral_id": "bob-only",
+        "referrer_id": "bob"
+      }
+    },
+    "notes": "Project-authored test records."
+  },
+  "credit_card_applications": {
+    "data": {
+      "application-secret": {
+        "application_id": "application-secret",
+        "customer_name": "Alice Example",
+        "status": "approved"
+      }
+    },
+    "notes": "Project-authored test records."
+  },
+  "verification_history": {
+    "data": {},
+    "notes": "Project-authored test records."
+  },
+  "cash_back_disputes": {
+    "data": {},
+    "notes": "Project-authored test records."
+  },
+  "transaction_disputes": {
+    "data": {},
+    "notes": "Project-authored test records."
+  },
+  "credit_card_orders": {
+    "data": {},
+    "notes": "Project-authored test records."
+  },
+  "debit_card_orders": {
+    "data": {},
+    "notes": "Project-authored test records."
+  },
+  "credit_card_closure_reasons": {
+    "data": {},
+    "notes": "Project-authored test records."
+  },
+  "credit_card_account_flags": {
+    "data": {},
+    "notes": "Project-authored test records."
+  },
+  "credit_limit_increase_requests": {
+    "data": {},
+    "notes": "Project-authored test records."
+  },
+  "payment_history": {
+    "data": {},
+    "notes": "Project-authored test records."
+  }
+}

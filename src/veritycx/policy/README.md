@@ -4,6 +4,14 @@
 
 Independent authorization, source containment and output publication rules.
 
+Selected-customer answers use the same exact-selected-section publication boundary.
+Evidence/citations carry `source_kind` (`policy` by default for legacy data, or `customer`).
+Customer sections are constructed by the separately verified read-only adapter after
+conversation scoping; they never enter the public policy corpus or policy endpoints.
+The output policy preserves source labels and appends an application-owned partial-
+coverage note when the worker reports omitted/paged record evidence. Its characters are
+reserved in the 8,000-character answer budget alongside any overview note.
+
 `authorization.py` compares server-derived owners with validated conversation records.
 `sources.py` checks lexical containment, every directory/file component, links/reparse points,
 regular-file type, size and identity before/after reading. Document bytes remain untrusted.

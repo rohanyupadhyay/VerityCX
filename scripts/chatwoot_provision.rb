@@ -27,9 +27,10 @@ ActiveRecord::Base.transaction do
     channel = Channel::WebWidget.create!(account: account, website_url: 'http://127.0.0.1:8000',
                                         widget_color: '#163c39', welcome_title: 'VerityCX support',
                                         welcome_tagline: 'Synthetic banking demonstration',
-                                        continuity_via_email: false, end_conversation: false)
+                                        continuity_via_email: false, end_conversation: true)
     inbox = Inbox.create!(account: account, channel: channel, name: 'VerityCX website',
-                          enable_auto_assignment: false, enable_email_collect: false)
+                          enable_auto_assignment: false, enable_email_collect: false,
+                          allow_messages_after_resolved: false)
     inbox.add_members([user.id])
     bot = AgentBot.create!(account: account, name: 'VerityCX knowledge assistant',
                            description: "veritycx-local-owner:#{owner}", outgoing_url: callback)
@@ -47,10 +48,12 @@ ActiveRecord::Base.transaction do
     raise 'chatwoot_setup_unowned' unless bot.outgoing_url == callback && inbox.agent_bot == bot
 
     # Use the generated flag setter so other existing widget feature flags remain intact.
-    inbox.channel.update!(end_conversation: false) if inbox.channel.end_conversation?
+    inbox.channel.update!(end_conversation: true) unless inbox.channel.end_conversation?
+    inbox.update!(allow_messages_after_resolved: false) if inbox.allow_messages_after_resolved
   end
 
-  raise 'chatwoot_widget_configuration_invalid' if inbox.channel.reload.end_conversation?
+  raise 'chatwoot_widget_configuration_invalid' unless inbox.channel.reload.end_conversation?
+  raise 'chatwoot_widget_configuration_invalid' if inbox.reload.allow_messages_after_resolved
 
   result = { account_id: account.id, inbox_id: inbox.id, website_token: inbox.channel.website_token,
              api_token: user.access_token.token, bot_token: bot.access_token.token, webhook_secret: bot.secret }

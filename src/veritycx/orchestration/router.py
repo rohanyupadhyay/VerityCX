@@ -30,6 +30,8 @@ def route_intent(message: str) -> Route:
         text,
     ):
         return "clarify"
-    if not re.search(r"\b(what|how|when|which|policy|fee|limit|rate|period|explain|tell)\b", text):
+    if not re.search(
+        r"\b(what|how|when|where|which|show|list|policy|fee|limit|rate|period|explain|tell)\b", text
+    ):
         return "clarify"
     return "knowledge"

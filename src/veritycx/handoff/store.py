@@ -3,10 +3,14 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from hashlib import sha256
+from typing import Literal
 from uuid import UUID, uuid5
 
+import httpx
 from pydantic import BaseModel, ConfigDict
 
+from veritycx.customers.selections import SelectionStore
+from veritycx.handoff.client import ChatwootClient
 from veritycx.handoff.configuration import ChatwootConfiguration
 from veritycx.handoff.events import ChatwootEvent
 from veritycx.persistence.database import DatabasePool, transaction
@@ -72,7 +76,14 @@ class ChatwootStore:
                 raise RepositoryError("incompatible_state")
             return await live_parent(conn, conversation_id, owner)
 
-    async def persist(self, event: ChatwootEvent, corpus: str) -> None:
+    async def persist(
+        self,
+        event: ChatwootEvent,
+        corpus: str,
+        *,
+        client: ChatwootClient | None = None,
+        corpus_mode: Literal["synthetic", "official"] = "synthetic",
+    ) -> None:
         """Persist the accepted projection before webhook acknowledgement with stable identity."""
         scope = (
             f"{self.config.base_url}:{self.config.account_id}:"
@@ -81,6 +92,25 @@ class ChatwootStore:
         owner = uuid5(NAMESPACE, "owner:" + scope)
         key = uuid5(owner, "create")
         parent = await self.created_parent(owner, key)
+        if parent is None:
+            # Early status webhooks must not freeze a selected first message to no customer.
+            if event.content is None:
+                return
+            if event.selection_invalid:
+                raise RepositoryError("invalid_selection")
+            if event.selection_ticket is not None:
+                if client is None:
+                    async with httpx.AsyncClient(
+                        trust_env=False, timeout=10, follow_redirects=False
+                    ) as http:
+                        contact_id = await ChatwootClient(self.config, http).selection_contact(
+                            event.conversation_id
+                        )
+                else:
+                    contact_id = await client.selection_contact(event.conversation_id)
+                parent = await SelectionStore(self.pool, self.config).bind(
+                    event.selection_ticket, contact_id, owner, key, corpus, corpus_mode
+                )
         if parent is None:
             try:
                 parent = await self.repository.create(owner, key, corpus)

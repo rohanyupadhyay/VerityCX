@@ -8,6 +8,11 @@ from veritycx.conversations.models import ClosedModel, VersionedModel
 from veritycx.knowledge.models import EvidenceSection
 from veritycx.knowledge.scope import OVERVIEW_SCOPE_NOTE, SearchContext
 
+CUSTOMER_COVERAGE_NOTE = (
+    "This answer contains a partial selection of the dataset. "
+    "Narrow your question or ask for another page for more detail."
+)
+
 
 class ContextMessage(ClosedModel):
     """Preserve role boundaries in bounded prior conversation context."""
@@ -26,7 +31,9 @@ class ProviderRequest(VersionedModel):
     evidence: tuple[EvidenceSection, ...] = Field(max_length=6)
     remaining_seconds: float = Field(gt=0, le=60)
     search_context: SearchContext | None = None
-    prompt_version: Literal[3] = 3
+    prompt_version: Literal[3, 4] = 3
+    evidence_partial: bool = False
+    selected_customer_name: str | None = Field(default=None, min_length=1, max_length=300)
 
     @property
     def answer_text_limit(self) -> int:
@@ -35,7 +42,11 @@ class ProviderRequest(VersionedModel):
             self.search_context is not None
             and self.search_context.search_scope.scope == "category_overview"
         )
-        return 8000 - len(OVERVIEW_SCOPE_NOTE) - 1 if overview else 8000
+        return (
+            8000
+            - (len(OVERVIEW_SCOPE_NOTE) + 1 if overview else 0)
+            - (len(CUSTOMER_COVERAGE_NOTE) + 1 if self.evidence_partial else 0)
+        )
 
     @model_validator(mode="after")
     def bounded_context(self) -> Self:

@@ -7,7 +7,7 @@ export default defineConfig({
   build: { outDir: "../dist/chat", emptyOutDir: true },
   server: {
     proxy: {
-      "/chat/config": "http://127.0.0.1:8000",
+      "/chat": "http://127.0.0.1:8000",
       "/bank/api": "http://127.0.0.1:8000",
     },
   },

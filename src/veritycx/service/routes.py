@@ -1,10 +1,12 @@
 """Implement authorized create/submit/poll boundaries with strict bounded JSON and safe errors."""
 
 from collections.abc import Callable
+from typing import Literal
 from uuid import UUID
 
 from fastapi import FastAPI, Request
 from pydantic import BaseModel
+from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse, Response
 
 from veritycx.conversations.models import (
@@ -20,8 +22,8 @@ from veritycx.conversations.models import (
 from veritycx.knowledge.configuration import active_corpus
 from veritycx.persistence.database import DatabasePool, transaction
 from veritycx.persistence.escalations import resume
-from veritycx.persistence.models import EscalationRow, TurnRow, WorkJob
-from veritycx.persistence.repository import Repository, live_parent
+from veritycx.persistence.models import ConversationRow, EscalationRow, TurnRow, WorkJob
+from veritycx.persistence.repository import Repository, RepositoryError, live_parent
 from veritycx.service.auth import DemoPrincipal, authenticate
 from veritycx.service.configuration import RuntimeConfiguration
 
@@ -51,6 +53,51 @@ def request_key(request: Request) -> UUID:
     return UUID(canonical_uuid(request.headers.get("Idempotency-Key", "")))
 
 
+async def create_with_selection(
+    repository: Repository,
+    owner: UUID,
+    key: UUID,
+    mode: Literal["synthetic", "official"],
+    customer_id: str | None,
+) -> ConversationRow:
+    """Recover selected retries before validating sources; new creates retain atomic acceptance."""
+    if customer_id is None:
+        manifest, _ = active_corpus(mode)
+        return await repository.create(owner, key, manifest.corpus_version)
+    previous = await repository.selected_create_replay(owner, key, customer_id)
+    if previous is not None:
+        return previous
+    from veritycx.customers.source import CustomerDataError, load_customers
+
+    manifest, _ = active_corpus(mode)
+    try:
+        snapshot = await run_in_threadpool(load_customers, mode)
+        customer = snapshot.customer(customer_id)
+    except CustomerDataError:
+        # A concurrent request may have committed while this process checked the source.
+        previous = await repository.selected_create_replay(owner, key, customer_id)
+        if previous is not None:
+            return previous
+        raise ServiceError("customer_unavailable", 422) from None
+    try:
+        return await repository.create(
+            owner,
+            key,
+            manifest.corpus_version,
+            customer_id=customer_id,
+            customer_source_id=snapshot.source_id,
+            customer_name=customer.name,
+        )
+    except RepositoryError as error:
+        if str(error) != "idempotency_conflict":
+            raise
+        # Preserve a same-persona winner's source/name when two service processes race.
+        previous = await repository.selected_create_replay(owner, key, customer_id)
+        if previous is None:
+            raise
+        return previous
+
+
 def register_routes(
     app: FastAPI,
     configuration: RuntimeConfiguration,
@@ -63,10 +110,15 @@ def register_routes(
     async def create(request: Request) -> JSONResponse:
         """Authorize before accepting a new durable conversation."""
         owner = authenticate(request.headers.get("Authorization"), principals)
-        await body_model(request, CreateInput)
+        value = await body_model(request, CreateInput)
         key = request_key(request)
-        manifest, _ = active_corpus(configuration.settings.corpus_mode)
-        parent = await Repository(pool_getter()).create(owner, key, manifest.corpus_version)
+        parent = await create_with_selection(
+            Repository(pool_getter()),
+            owner,
+            key,
+            configuration.settings.corpus_mode,
+            value.customer_id,
+        )
         return JSONResponse(
             {
                 "schema_version": 1,
@@ -74,6 +126,15 @@ def register_routes(
                 "revision": parent.revision,
                 "status": parent.status,
                 "expires_at": parent.expires_at.isoformat(),
+                **(
+                    {
+                        "customer_id": parent.customer_id,
+                        "customer_source_id": parent.customer_source_id,
+                        "customer_name": parent.customer_name,
+                    }
+                    if parent.customer_id is not None
+                    else {}
+                ),
             },
             status_code=201,
         )
@@ -145,6 +206,15 @@ def register_routes(
                     "revision": parent.revision,
                     "status": parent.status,
                     "expires_at": parent.expires_at.isoformat(),
+                    **(
+                        {
+                            "customer_id": parent.customer_id,
+                            "customer_source_id": parent.customer_source_id,
+                            "customer_name": parent.customer_name,
+                        }
+                        if parent.customer_id is not None
+                        else {}
+                    ),
                     "turns": [
                         {
                             "turn_id": str(turn.id),

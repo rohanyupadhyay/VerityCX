@@ -2,10 +2,11 @@
 
 # VerityCX
 
-VerityCX is a Python 3.12 project for reproducible customer-experience research tooling. Feature
-001 provides developer-only acquisition and validation of the external τ³-Banking dataset. It
-does not import that data into the application or build retrieval, agent, API, container, or
-evaluation behavior.
+VerityCX is a Python 3.12 project for reproducible customer-experience research tooling and a local
+synthetic banking support demonstration. It answers policy questions and read-only questions about a
+customer selected when starting a conversation. It provides no banking operations or real customer
+authentication. Feature 001 supplies the separately bounded acquisition and validation tooling for the
+external τ³-Banking dataset; later application features consume its approved sources.
 
 ## Repository Root
 
@@ -14,12 +15,22 @@ do not enter a nested project directory. Python metadata, scripts, tests, CI, an
 share this root.
 
 The broader [platform vision](docs/project-vision.md) describes future work, not implemented features.
-The [roadmap](docs/platform-roadmap.md), [design](docs/platform-design.md), and
-[threat model](docs/threat-model.md) describe the proposed platform. Feature 002 implements
+The [roadmap](docs/platform-roadmap.md) and [design](docs/platform-design.md) describe the proposed
+platform. The [threat model](docs/threat-model.md) records current trust boundaries and future
+obligations. Feature 002 implements
 [durable knowledge support](specs/002-durable-knowledge-support/quickstart.md): authenticated FastAPI,
 approved-document retrieval, LangGraph routing, PostgreSQL recovery, truthful escalation/resume
 and opt-in metadata tracing. Local deterministic checks are recorded in its quickstart; hosted
 and human-reviewed live acceptance remain open.
+
+The [selected-customer design](docs/superpowers/specs/2026-11-19-selected-customer-support-design.md)
+extends that historical documents-only increment with scoped, read-only synthetic records. The native
+Chatwoot new-chat flow offers a customer or **No customer**. Directory entries contain only names and
+IDs; source availability and identity accompany the list. Customer records are available only within
+the conversation's immutable server-verified selection. No-customer conversations continue to answer
+general policy questions. The pinned database currently contains 39 synthetic customer profiles; the
+adapter discovers the directory dynamically rather than hardcoding that count. These are dataset
+personas, not real customer data or authenticated bank accounts.
 
 ## Development Automation
 
@@ -78,6 +89,14 @@ documented products or services may not be a complete offering list. Unsupported
 qualifiers remain unsupported; category metadata never creates policy facts.
 Answer decoding restricts citations to the selected section IDs, and an independent
 publication check rejects unselected identifiers.
+
+Customer-aware rewriting can request policy retrieval, scoped record lookups, or both. The
+[customer adapter](src/veritycx/customers/README.md) verifies the pinned database separately from the
+approved document corpus, filters records through authoritative ownership links, removes sensitive
+card fields, and computes exact full-set aggregates before pagination. Responses label partial
+coverage and distinguish customer citations from policy citations. Customer records never enter the
+public policy catalog, document URLs, or the policy index. A missing customer source leaves general
+policy support available; record questions fail clearly rather than substituting another source.
 
 The official checkout contains 698 document files. The customer corpus excludes 59
 explicitly internal or mixed-audience documents, leaving 639 customer-facing policies

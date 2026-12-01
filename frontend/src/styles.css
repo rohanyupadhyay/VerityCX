@@ -418,16 +418,17 @@ h1 em {
 .connection-loading .status-dot {
   animation: breathe 1.4s infinite;
 }
-.retry-button {
+.connection-content .connection-retry {
   font-size: 10px;
   white-space: nowrap;
-  padding: 5px 0;
+  min-height: 44px;
+  padding: 8px 4px;
   background: none;
   border: 0;
   border-bottom: 1px solid #abb29d;
   margin-left: auto;
 }
-.retry-button span {
+.connection-content .connection-retry span {
   margin-left: 7px;
 }
 .topics-section {
@@ -1350,7 +1351,7 @@ a.topic-card:hover {
     flex: 1;
     min-width: 280px;
   }
-  .retry-button {
+  .connection-content .connection-retry {
     margin-left: 0;
   }
   .footer-bottom p {
@@ -1479,10 +1480,8 @@ a.topic-card:hover {
     min-width: 0;
     line-height: 1.7;
   }
-  .retry-button {
-    position: absolute;
-    top: 13px;
-    right: 0;
+  .connection-content .connection-retry {
+    position: static;
   }
   .topics-section {
     padding-top: 46px;
@@ -1673,4 +1672,62 @@ a.topic-card:hover {
     animation: none !important;
     transition: none !important;
   }
+}
+
+/* The chooser never contains financial records or a replacement messaging surface. */
+.customer-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  background: #10291fd1;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  overflow-y: auto;
+}
+.customer-dialog {
+  background: #fcfcf7;
+  color: #17392a;
+  padding: clamp(1.25rem, 4vw, 2.5rem);
+  border-radius: 1rem;
+  width: min(100%, 38rem);
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  box-shadow: 0 2rem 6rem #001b1740;
+}
+.customer-dialog h2 {
+  font-size: 2rem;
+  margin: 0 0 1rem;
+}
+.customer-dialog p {
+  line-height: 1.6;
+}
+.customer-dialog form > label {
+  display: block;
+  margin-block: 1rem 0.5rem;
+  font-weight: 600;
+}
+.customer-dialog select {
+  width: 100%;
+  padding: 0.8rem;
+  border: 1px solid #879c8b;
+  border-radius: 0.35rem;
+  background: white;
+  color: inherit;
+  font: inherit;
+}
+.customer-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.75rem;
+  margin-top: 1.5rem;
+}
+.customer-list-status {
+  font-size: 0.85rem;
+}
+/* Old native notifications must not imply an unread message in an idle session. */
+body:has([data-chat-active="false"])
+  .woot-widget-bubble.unread-notification::after {
+  display: none;
 }

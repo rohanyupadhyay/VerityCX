@@ -186,7 +186,15 @@ def judge_turn(
     row = observed.rewrite_row
     if rewrite is None or rewrite.disposition not in turn.expected.rewrite_kinds:
         rewrite_errors.append("rewrite_kind_mismatch")
-    if row is None or row.status != "succeeded" or row.prompt_version != REWRITE_PROMPT_VERSION:
+    # Compare the journal with the actual captured call, preserving valid historical
+    # v3 observations while new worker turns use v4. A global current-version check
+    # would turn an otherwise coherent legacy report into a false failure.
+    expected_version = (
+        observed.rewrite_requests[0].prompt_version
+        if observed.rewrite_requests
+        else REWRITE_PROMPT_VERSION
+    )
+    if row is None or row.status != "succeeded" or row.prompt_version != expected_version:
         rewrite_errors.append("journal_mismatch")
     elif observed.rewrite is not None:
         try:

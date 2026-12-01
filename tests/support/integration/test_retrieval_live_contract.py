@@ -47,6 +47,8 @@ def test_live_path_never_sends_gold_and_uses_observed_history(
                 "query": "What is the Cedar card replacement fee?",
                 "scope": "focused",
                 "categories": [],
+                "policy_search": True,
+                "customer_lookups": [],
             }
         else:
             wire = {

@@ -4,6 +4,25 @@
 
 Bounded knowledge-provider implementations.
 
+## Read-only customer answers
+
+New worker turns use rewrite prompt 4, retaining the single journaled rewrite call and
+ten-second cap. The closed plan can select up to three `CustomerLookup` requests plus
+optional policy retrieval. It contains no customer identity, SQL, source paths, or write
+capabilities. The worker supplies the immutable customer binding. Recent completed lookup
+plans are loaded from the same conversation's rewrite ledger for stable next-page filters.
+Legacy standalone prompt-3 requests remain supported; incompatible pending request digests
+fail closed rather than reissue a spent call.
+
+Answer prompt 4 supports selected customer-record evidence alongside policy sections.
+Every claim still cites an exact selected section; publication preserves the source kind.
+The application reserves output space for partial-coverage notes, and counts/sums come
+from the full authorized filtered set rather than model arithmetic over a page. No model
+tool or banking mutation is added. The deterministic demo has explicit authored record
+questions (balance, accounts, profile, transactions, payments, order/dispute status and
+next page), separately from the unchanged forty policy fixtures. Its output proves control
+flow only; live provider quality remains a separate gate.
+
 ## Conversational rewriting
 
 rewrite.py defines separate bounded search/clarify results and live/offline

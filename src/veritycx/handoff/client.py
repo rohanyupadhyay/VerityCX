@@ -1,5 +1,6 @@
 """Make bounded privileged Chatwoot API requests without retries or raw diagnostics."""
 
+import re
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -29,6 +30,55 @@ class ChatwootClient:
         """Retain the bounded client and trusted server configuration."""
         self.config = configuration
         self.http = http
+
+    async def widget_request(self, suffix: str, token: str) -> dict[str, object]:
+        """Resolve a widget credential through its configured website without retaining it."""
+        if not re.fullmatch(r"[A-Za-z0-9_.-]{16,4096}", token):
+            raise ChatwootRemoteError("invalid_widget_token")
+        try:
+            async with self.http.stream(
+                "GET",
+                f"{self.config.base_url}/api/v1/widget/{suffix}",
+                params={"website_token": self.config.website_token},
+                headers={"X-Auth-Token": token},
+                follow_redirects=False,
+                timeout=10,
+            ) as response:
+                if not 200 <= response.status_code < 300:
+                    raise ValueError
+                content = bytearray()
+                async for chunk in response.aiter_bytes():
+                    if len(content) + len(chunk) > 65536:
+                        raise ValueError
+                    content.extend(chunk)
+                return object_value(parse_json(bytes(content)))
+        except (httpx.HTTPError, ValueError, TypeError, RecursionError):
+            raise ChatwootRemoteError("widget_unavailable") from None
+
+    async def fresh_contact(self, token: str) -> int:
+        """Require a verified inbox-scoped contact and no existing native widget thread."""
+        data = await self.widget_request("contact", token)
+        try:
+            contact = positive_id(data.get("id"))
+        except ValueError:
+            raise ChatwootRemoteError("widget_unavailable") from None
+        if await self.widget_request("conversations", token) != {}:
+            raise ChatwootRemoteError("widget_not_fresh")
+        return contact
+
+    async def selection_contact(self, external_id: int) -> int:
+        """Validate pinned v4.19.1 privileged account, inbox and meta.sender contact identity."""
+        data = await self.request("GET", external_id)
+        try:
+            if (
+                positive_id(data.get("id")) != external_id
+                or positive_id(data.get("account_id")) != self.config.account_id
+                or positive_id(data.get("inbox_id")) != self.config.inbox_id
+            ):
+                raise ValueError
+            return positive_id(object_value(object_value(data.get("meta")).get("sender")).get("id"))
+        except ValueError:
+            raise ChatwootRemoteError("chatwoot_unavailable") from None
 
     async def request(
         self,
